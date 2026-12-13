@@ -1,12 +1,364 @@
+import * as Blockly from 'blockly'
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+
+import {
+  createFunctionBlock,
+  PARAM,
+  renameProcedureParam,
+  STABLE_PARAM,
+  syncProcedures,
+} from '../kitten/blocks/procedures'
+import { ensureProcedure, setBlockContext, setCurrentTarget, uniqueProcedureName } from '../kitten/context'
+import { createProject, getScene, getTargetData, normalizeProject, STAGE_SIZES } from '../kitten/model'
+import { nekoToWorkspace, workspaceToNeko } from '../kitten/serialize'
+import { uid } from '../kitten/util'
 
 export const useStore = defineStore('main', () => {
+  const project = ref(createProject())
   const workspaceSvg = shallowRef(null)
   const searchPlugin = shallowRef(null)
 
   const hasLayoutSider = ref(false)
   const searchVisible = ref(false)
 
-  return { workspaceSvg, searchPlugin, hasLayoutSider, searchVisible }
+  const currentTarget = ref({ type: 'actor', id: null })
+  const selectedActorId = ref(null)
+  const selectedSceneId = ref(null)
+  const selectedProcedureId = ref(null)
+  const running = ref(false)
+  const stageVersion = ref(0)
+  const toolkitVersion = ref(0)
+  const runtimeApi = shallowRef(null)
+
+  const currentScene = computed(() => project.value.scenes.scenesDict[project.value.scenes.currentSceneId])
+
+  const stageOrientation = computed(() =>
+    project.value.stageSize.width > project.value.stageSize.height ? 'landscape' : 'portrait'
+  )
+
+  // 初始化默认选中的角色
+  const firstScene = getScene(project.value)
+  if (firstScene && firstScene.actorIds.length) {
+    selectedActorId.value = firstScene.actorIds[0]
+    currentTarget.value = { type: 'actor', id: firstScene.actorIds[0] }
+  } else {
+    selectedSceneId.value = project.value.scenes.currentSceneId
+    currentTarget.value = { type: 'scene', id: project.value.scenes.currentSceneId }
+  }
+  setBlockContext(project.value, currentTarget.value)
+
+  function targetData(target = currentTarget.value) {
+    return getTargetData(project.value, target)
+  }
+
+  function touchStage() {
+    stageVersion.value++
+  }
+
+  function touchToolkit() {
+    toolkitVersion.value++
+  }
+
+  /** 切换舞台横竖屏，尺寸与 KittenN 保持一致。 */
+  function setStageOrientation(orientation) {
+    const size = orientation === 'landscape' ? STAGE_SIZES.landscape : STAGE_SIZES.portrait
+    const current = project.value.stageSize
+    if (current.width === size.width && current.height === size.height) return
+    stopRun()
+    project.value.stageSize = { ...size }
+    touchStage()
+  }
+
+  function saveCurrentWorkspace() {
+    if (!workspaceSvg.value) return
+    const data = targetData()
+    if (!data) return
+    data.nekoBlockJsonList = workspaceToNeko(workspaceSvg.value)
+    syncProcedures(project.value)
+    data.workspaceScrollXy = {
+      x: workspaceSvg.value.scrollX,
+      y: workspaceSvg.value.scrollY,
+    }
+  }
+
+  function loadWorkspace(target = currentTarget.value) {
+    if (!workspaceSvg.value) return
+    const data = targetData(target)
+    if (!data) return
+    setBlockContext(project.value, target)
+    nekoToWorkspace(data.nekoBlockJsonList || [], workspaceSvg.value)
+    const scroll = data.workspaceScrollXy
+    if (scroll) {
+      workspaceSvg.value.scrollX = scroll.x || 0
+      workspaceSvg.value.scrollY = scroll.y || 0
+    }
+  }
+
+  function selectActor(actorId) {
+    if (running.value) return
+    saveCurrentWorkspace()
+    const actor = project.value.actors.actorsDict[actorId]
+    if (!actor) return
+    selectedActorId.value = actorId
+    selectedSceneId.value = null
+    selectedProcedureId.value = null
+    currentTarget.value = { type: 'actor', id: actorId }
+    setCurrentTarget(currentTarget.value)
+    loadWorkspace()
+    touchStage()
+  }
+
+  function selectScene(sceneId) {
+    if (running.value) return
+    saveCurrentWorkspace()
+    selectedSceneId.value = sceneId
+    selectedActorId.value = null
+    selectedProcedureId.value = null
+    project.value.scenes.currentSceneId = sceneId
+    currentTarget.value = { type: 'scene', id: sceneId }
+    setCurrentTarget(currentTarget.value)
+    loadWorkspace()
+    touchStage()
+  }
+
+  function selectProcedure(procId) {
+    if (running.value) return
+    if (!project.value.procedures.proceduresDict[procId]) return
+    saveCurrentWorkspace()
+    selectedProcedureId.value = procId
+    selectedActorId.value = null
+    selectedSceneId.value = null
+    currentTarget.value = { type: 'procedure', id: procId }
+    setCurrentTarget(currentTarget.value)
+    loadWorkspace()
+    touchStage()
+  }
+
+  /** 新建函数：创建 proceduresDict 条目、切到函数工作区并放上定义积木。 */
+  function createProcedure(name, paramNames) {
+    if (running.value) return null
+    saveCurrentWorkspace()
+    const displayName = uniqueProcedureName(name)
+    const procId = uid(20)
+    // KittenN 参数数组第 0 项固定是 Label（函数名展示），真正参数从第 1 项开始
+    const params = [
+      { id: 'label', name: displayName, type: 'Label', default_value: '' },
+      ...(paramNames || []).map((paramName) => ({
+        id: uid(20),
+        name: paramName,
+        type: 'String',
+        default_value: '',
+      })),
+    ]
+    const proc = ensureProcedure(procId, params, 'NORMAL', displayName)
+    if (!proc) return null
+    selectedProcedureId.value = procId
+    selectedActorId.value = null
+    selectedSceneId.value = null
+    currentTarget.value = { type: 'procedure', id: procId }
+    setCurrentTarget(currentTarget.value)
+    loadWorkspace()
+    if (workspaceSvg.value) {
+      createFunctionBlock(workspaceSvg.value, displayName, params, procId)
+    }
+    saveCurrentWorkspace()
+    touchStage()
+    touchToolkit()
+    return proc
+  }
+
+  function selectTarget(target) {
+    if (target.type === 'actor') selectActor(target.id)
+    else if (target.type === 'procedure') selectProcedure(target.id)
+    else selectScene(target.id)
+  }
+
+  /** 删除函数：移除 proceduresDict 条目并切回角色/背景工作区。 */
+  function deleteProcedure(procId) {
+    if (running.value) return
+    const dict = project.value.procedures.proceduresDict
+    if (!dict[procId]) return
+    const isCurrent = currentTarget.value.type === 'procedure' && currentTarget.value.id === procId
+    delete dict[procId]
+    if (isCurrent) {
+      selectedProcedureId.value = null
+      const scene = currentScene.value
+      const actorId = scene && scene.actorIds[0]
+      if (actorId) selectActor(actorId)
+      else if (scene) selectScene(scene.id)
+    }
+    touchStage()
+    touchToolkit()
+  }
+
+  /** 函数被删除（例如删掉定义块）后，退回角色/背景工作区。 */
+  function ensureCurrentProcedure() {
+    const target = currentTarget.value
+    if (target.type !== 'procedure') return
+    if (project.value.procedures.proceduresDict[target.id]) return
+    selectedProcedureId.value = null
+    setTimeout(() => {
+      if (currentTarget.value.type !== 'procedure') return
+      const scene = currentScene.value
+      const actorId = scene && scene.actorIds[0]
+      if (actorId) selectActor(actorId)
+      else if (scene) selectScene(scene.id)
+    }, 0)
+  }
+
+  /** 函数/参数改名后，同步函数体引用与其它工作区里的调用块。 */
+  function handleRenamedBlock(event) {
+    if (!workspaceSvg.value) return
+    const target = currentTarget.value
+    if (target.type !== 'procedure') return
+    const proc = project.value.procedures.proceduresDict[target.id]
+    if (!proc) return
+    const block = workspaceSvg.value.getBlockById(event.blockId)
+    if (!block) return
+    const oldValue = event.oldValue === undefined ? '' : String(event.oldValue)
+    const newValue = event.newValue === undefined ? '' : String(event.newValue)
+    if (oldValue === newValue) return
+
+    if (block.type === STABLE_PARAM && event.name === 'param_name') {
+      const def = block.getParent()
+      if (!def) return
+      let index = -1
+      def.inputList.forEach((input) => {
+        if (
+          input.name &&
+          input.name.indexOf('PARAMS') === 0 &&
+          input.connection &&
+          input.connection.targetBlock() === block
+        ) {
+          index = Number(input.name.slice(6))
+        }
+      })
+      if (index < 0) return
+      renameProcedureParam(project.value, proc, index, oldValue, newValue)
+      Blockly.Events.disable()
+      try {
+        workspaceSvg.value.getAllBlocks(false).forEach((item) => {
+          if (item.type === PARAM && item.getFieldValue('param_name') === oldValue) {
+            item.setFieldValue(newValue, 'param_name')
+          }
+        })
+      } finally {
+        Blockly.Events.enable()
+      }
+    }
+  }
+
+  function replaceProject(next, { keepWorkspace = false } = {}) {
+    stopRun()
+    project.value = normalizeProject(next)
+    setBlockContext(project.value)
+    selectedProcedureId.value = null
+    const scene = getScene(project.value)
+    if (scene && scene.actorIds.length) {
+      selectedActorId.value = scene.actorIds[0]
+      selectedSceneId.value = null
+      currentTarget.value = { type: 'actor', id: scene.actorIds[0] }
+    } else {
+      selectedActorId.value = null
+      selectedSceneId.value = scene ? scene.id : null
+      currentTarget.value = { type: 'scene', id: scene ? scene.id : null }
+    }
+    setBlockContext(project.value, currentTarget.value)
+    if (!keepWorkspace) loadWorkspace()
+    touchStage()
+    touchToolkit()
+  }
+
+  function resetProject(name) {
+    replaceProject(createProject(name))
+  }
+
+  function refreshTargets() {
+    touchStage()
+    touchToolkit()
+  }
+
+  function startRun() {
+    if (running.value) return
+    saveCurrentWorkspace()
+    running.value = true
+    touchStage()
+    if (runtimeApi.value) runtimeApi.value.start(project.value)
+  }
+
+  function stopRun() {
+    if (!running.value) return
+    running.value = false
+    if (runtimeApi.value) runtimeApi.value.stop()
+    touchStage()
+  }
+
+  function toggleRun() {
+    if (running.value) stopRun()
+    else startRun()
+  }
+
+  // 让作品数据始终跟工作区同步（保存/导出时无需额外操作）
+  watch(workspaceSvg, (ws) => {
+    if (!ws) return
+    ws.addChangeListener((event) => {
+      if (event.isUiEvent) return
+      if (event.type === 'create' || event.type === 'delete' || event.type === 'change' || event.type === 'move') {
+        saveCurrentWorkspace()
+        toolkitVersion.value++
+        if (event.type === 'delete') {
+          ensureCurrentProcedure()
+        } else if (event.type === 'change' && event.element === 'field') {
+          if (event.name === 'param_name' || event.name === 'NAME') handleRenamedBlock(event)
+        }
+      }
+    })
+  })
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', () => {
+      try {
+        saveCurrentWorkspace()
+      } catch (e) {
+        /* ignore */
+      }
+    })
+  }
+
+  return {
+    project,
+    workspaceSvg,
+    searchPlugin,
+    hasLayoutSider,
+    searchVisible,
+    currentTarget,
+    selectedActorId,
+    selectedSceneId,
+    selectedProcedureId,
+    running,
+    stageVersion,
+    toolkitVersion,
+    runtimeApi,
+    currentScene,
+    stageOrientation,
+    targetData,
+    saveCurrentWorkspace,
+    loadWorkspace,
+    selectActor,
+    selectScene,
+    selectProcedure,
+    selectTarget,
+    createProcedure,
+    deleteProcedure,
+    replaceProject,
+    resetProject,
+    refreshTargets,
+    touchStage,
+    touchToolkit,
+    setStageOrientation,
+    startRun,
+    stopRun,
+    toggleRun,
+  }
 })

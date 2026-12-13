@@ -1,6 +1,6 @@
 <script>
 import { Input, Modal } from '@arco-design/web-vue'
-import Blockly from 'blockly'
+import * as Blockly from 'blockly'
 import { h } from 'vue'
 
 Blockly.dialog.setAlert(function (message, callback) {

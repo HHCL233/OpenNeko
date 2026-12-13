@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="NekoBox">
+  <!-- 盒子：纯色圆角方块。无渐变、无阴影、无发光 -->
+  <rect width="512" height="512" rx="116" fill="#4062F6" />
+  <!-- 猫头：方形脸 + 圆头尖耳，呼应“猫 + 盒子” -->
+  <g transform="translate(0 -14)">
+    <path fill="#FFC247" d="M136 346 L136 208 L142 126 Q144 112 157 123 L210 196 L302 196 L355 123 Q368 112 370 126 L376 208 L376 346 Q376 420 302 420 L210 420 Q136 420 136 346 Z" />
+    <g fill="#F2603F">
+      <path d="M148 195 L193 187 L156 142 Z" />
+      <path d="M364 195 L319 187 L356 142 Z" />
+    </g>
+    <g fill="#3D2B1F">
+      <rect x="178" y="262" width="44" height="64" rx="22" />
+      <rect x="290" y="262" width="44" height="64" rx="22" />
+    </g>
+    <path d="M240 342 L272 342 L256 362 Z" fill="#F2603F" stroke="#F2603F" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+  </g>
+</svg>

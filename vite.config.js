@@ -12,9 +12,9 @@ export default defineConfig({
     vitePluginForArco({ theme: '@arco-themes/vue-boxy', style: true }),
     copy({
       targets: [
-        { src: './src/assets/boxy.png', dest: './dist' },
+        { src: './src/assets/nekobox.png', dest: './dist' },
+        { src: './src/assets/nekobox-maskable.png', dest: './dist' },
         { src: './src/assets/favicon.ico', dest: './dist' },
-        { src: './src/assets/boxy.png', dest: './dist' },
         { src: './node_modules/blockly/media/*', dest: './dist/media' }
       ],
       hook: 'writeBundle'
@@ -43,21 +43,26 @@ export default defineConfig({
         ]
       },
       manifest: {
-        name: 'Boxy',
-        short_name: 'Boxy',
-        description: 'Basic available instance built on Google Blockly.',
+        name: 'NekoBox',
+        short_name: 'NekoBox',
+        description: 'KittenN 风格的图形化编程编辑器，作品格式与 KittenN 互通。',
         theme_color: '#4062f6',
         start_url: '/',
-        id: 'boxy',
+        id: 'nekobox',
         icons: [
           {
-            src: 'boxy.png',
+            src: 'nekobox.png',
             sizes: '512x512',
-            purpose: 'any maskable'
+            purpose: 'any'
+          },
+          {
+            src: 'nekobox-maskable.png',
+            sizes: '512x512',
+            purpose: 'maskable'
           },
           {
             src: 'favicon.ico',
-            sizes: '256x256'
+            sizes: '64x64'
           }
         ]
       }

@@ -1,0 +1,114 @@
+/* 「流行」主题：更大的圆角 + 毛玻璃质感。 */
+body[data-kn-theme='pop'] {
+  --border-radius-small: 6px;
+  --border-radius-medium: 10px;
+  --border-radius-large: 16px;
+  --kn-glass-bg: rgba(255, 255, 255, 0.56);
+  --kn-pop-bg: #eef2f9;
+
+  background: var(--kn-pop-bg);
+
+  #app {
+    background: transparent;
+  }
+
+  .kn-header,
+  .kn-left,
+  .codespace {
+    background: var(--kn-glass-bg);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+  }
+
+  .kn-header {
+    border-bottom-color: transparent;
+    box-shadow: 0 6px 24px rgb(15 23 42 / 6%);
+  }
+
+  .kn-left {
+    border-right-color: transparent;
+  }
+
+  .kn-splitter {
+    background: transparent;
+  }
+
+  .stage-panel,
+  .sprite-panel {
+    background: transparent;
+  }
+
+  .blocklySvg {
+    background-color: transparent !important;
+  }
+
+  [id^='blocklyGridPattern'] line {
+    stroke: rgba(var(--primary-6), 0.18);
+  }
+
+  .stage-wrap {
+    border-radius: 18px;
+  }
+
+  .stage-wrap canvas {
+    border-radius: 14px;
+  }
+
+  .sprite-switch button {
+    border-radius: 10px;
+  }
+
+  .sprite-item,
+  .sprite-add {
+    border-radius: 12px;
+  }
+
+  .sprite-thumb,
+  .sprite-add .sprite-add-thumb {
+    border-radius: 10px;
+  }
+
+  div.injectionDiv > div.blocklyToolboxDiv,
+  div.injectionDiv > svg.blocklyFlyout {
+    background: var(--kn-glass-bg);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+  }
+
+  div.injectionDiv > div.blocklyToolboxDiv {
+    border-radius: 0 16px 16px 0;
+  }
+
+  div.injectionDiv > div.blocklyToolboxDiv > div > div > div.blocklyTreeRow {
+    border-radius: 10px;
+  }
+
+  #zoombox > div {
+    background-color: var(--kn-glass-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-radius: 12px;
+  }
+
+  .arco-modal {
+    background-color: var(--kn-glass-bg);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border-radius: 18px;
+  }
+
+  .arco-modal-mask {
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+
+  .arco-select-popup,
+  .arco-dropdown-menu {
+    border-radius: 12px;
+  }
+}
+
+body[data-kn-theme='pop'][arco-theme='dark'] {
+  --kn-glass-bg: rgba(30, 30, 34, 0.58);
+  --kn-pop-bg: var(--color-bg-1);
+}

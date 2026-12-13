@@ -1,7 +1,7 @@
 <template>
   <a-trigger :trigger="['hover', 'click']" position="rt" v-model:popup-visible="visible">
     <div id="logo" @click="handleIconClick">
-      <img alt="Logo" src="../assets/boxy.png" width="36" height="36" />
+      <img alt="Logo" src="../assets/nekobox.png" width="36" height="36" />
     </div>
     <template #content>
       <div class="navigatorMenu">
@@ -20,7 +20,7 @@
 </template>
 
 <script setup>
-import Blockly from 'blockly'
+import * as Blockly from 'blockly'
 import { ref } from 'vue'
 
 import { useStore } from '../store/store'

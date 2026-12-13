@@ -10,7 +10,7 @@
         </a-radio-group>
       </a-space>
       <a-space>
-        <p>主题</p>
+        <p>深浅设置</p>
         <a-select :model-value="themeMode" @change="handleThemeChange" style="text-align: justify">
           <a-option value="light">
             <template #icon>
@@ -32,6 +32,17 @@
           </a-option>
         </a-select>
       </a-space>
+      <a-space>
+        <p>主题</p>
+        <a-radio-group
+          :model-value="visualTheme"
+          type="button"
+          @change="handleVisualThemeChange"
+        >
+          <a-radio value="classic">经典</a-radio>
+          <a-radio value="pop">流行</a-radio>
+        </a-radio-group>
+      </a-space>
     </div>
     <template #footer>
       <span style="color: var(--color-text-4)">Copyright 2023 Coconut Studio</span>
@@ -44,10 +55,11 @@ import { IconAuto, IconDark, IconLight } from '@arco-iconbox/vue-boxy'
 import { useCookies } from '@vueuse/integrations/useCookies'
 import { onMounted, ref } from 'vue'
 
-const cookies = useCookies(['flyout', 'theme'])
+const cookies = useCookies(['flyout', 'theme', 'visualTheme'])
 const visible = ref(false)
 const flyoutMode = ref(cookies.get('flyout') || 'full')
 const themeMode = ref(cookies.get('theme') || 'auto')
+const visualTheme = ref(cookies.get('visualTheme') || 'classic')
 
 function handleClick() {
   visible.value = true
@@ -80,6 +92,16 @@ function handleThemeChange(value) {
   cookies.set('theme', value)
 }
 
+function setVisualTheme(value) {
+  document.body.setAttribute('data-kn-theme', value === 'pop' ? 'pop' : 'classic')
+}
+
+function handleVisualThemeChange(value) {
+  setVisualTheme(value)
+  visualTheme.value = value
+  cookies.set('visualTheme', value)
+}
+
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (event) {
   if (themeMode.value === 'auto') {
     setTheme(event.matches ? 'dark' : 'light')
@@ -89,11 +111,12 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', fun
 onMounted(() => {
   let style = document.createElement('style')
   style.innerHTML =
-    '* { transition: color ease 50ms, background-color ease 200ms, border ease 300ms; }'
+    '* { transition: color ease 50ms, background-color ease 200ms, border ease 300ms, border-radius ease 200ms, box-shadow ease 200ms; }'
   document.head.appendChild(style)
 })
 
 setTheme(cookies.get('theme') || 'auto')
+setVisualTheme(cookies.get('visualTheme') || 'classic')
 
 defineExpose({ handleClick })
 </script>

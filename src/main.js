@@ -1,7 +1,8 @@
 import '@arco-design/web-vue/dist/arco.css'
 import 'highlight.js/styles/atom-one-dark.css'
+import './theme/codemao.menus.css'
 
-import { Modal } from '@arco-design/web-vue'
+import ArcoVue, { Modal } from '@arco-design/web-vue'
 import highlight from '@highlightjs/vue-plugin'
 import hljs from 'highlight.js/lib/core'
 import javascript from 'highlight.js/lib/languages/javascript'
@@ -15,6 +16,7 @@ hljs.registerLanguage('javascript', javascript)
 
 const app = createApp(App)
 const pinia = createPinia()
+app.use(ArcoVue)
 app.use(highlight)
 app.use(pinia)
 app.mount('#app')

@@ -1,7 +1,7 @@
 <script setup>
 import { useMutationObserver } from '@vueuse/core'
 import { useCookies } from '@vueuse/integrations/useCookies'
-import Blockly from 'blockly'
+import * as Blockly from 'blockly'
 import { onMounted } from 'vue'
 
 import superellipse from '../assets/superellipse.svg'
@@ -15,13 +15,19 @@ class ToolCategory extends Blockly.ToolboxCategory {
    * @param {boolean} isSelected
    */
   setSelected = (isSelected) => {
-    let labelDom = this.rowDiv_.getElementsByClassName('blocklyTreeLabel')[0]
+    if (!this.rowDiv_) return
+    // Blockly 13 的类名是 blocklyToolboxCategoryLabel，旧版是 blocklyTreeLabel。
+    const labelDom =
+      this.labelDom_ ||
+      this.rowDiv_.querySelector(
+        '.blocklyToolboxCategoryLabel, .blocklyTreeLabel'
+      )
     if (isSelected) {
       this.rowDiv_.style.backgroundColor = 'rgb(var(--primary-5))'
-      labelDom.style.color = 'var(--color-white)'
+      if (labelDom) labelDom.style.color = 'var(--color-white)'
     } else {
       this.rowDiv_.style.backgroundColor = ''
-      labelDom.style.color = ''
+      if (labelDom) labelDom.style.color = ''
     }
 
     Blockly.utils.aria.setState(this.htmlDiv_, Blockly.utils.aria.State.SELECTED, isSelected)
@@ -36,7 +42,7 @@ class ToolCategory extends Blockly.ToolboxCategory {
   createIconDom_ = () => {
     const img = document.createElement('iconpark-icon')
     img.name = this.toolboxItemDef_.categorystyle
-    img.size = '21'
+    img.size = '18'
     img.style = `
       -webkit-mask-size: 100% 100%;
       -webkit-mask-image: url(${superellipse});
@@ -53,7 +59,8 @@ class ToolCategory extends Blockly.ToolboxCategory {
    * @private
    */
   addColourBorder_(colour) {
-    this.rowDiv_.children[0].children[0].style.backgroundColor = colour
+    const icon = this.iconDom_ || this.rowDiv_?.children[0]?.children[0]
+    if (icon && colour) icon.style.backgroundColor = colour
   }
 }
 
@@ -72,43 +79,37 @@ Blockly.registry.register(
 Blockly.VerticalFlyout.prototype['reflowInternal_'] = function () {
   this.workspace_.scale = 0.8 // 实现 toolbox 大小锁死。
   let flyoutWidth = 0
-  const blocks = this.workspace_.getTopBlocks(false)
-  for (const block of blocks) {
-    let width = block.getHeightWidth().width
-    if (block.outputConnection) {
+  const items = this.getContents()
+  for (const item of items) {
+    const element = item.getElement()
+    if (!element) continue
+    let width = element.getBoundingRectangle().getWidth()
+    if (element.outputConnection) {
       width -= this.tabWidth_
     }
     flyoutWidth = Math.max(flyoutWidth, width)
-  }
-  for (const button of this.buttons_) {
-    flyoutWidth = Math.max(flyoutWidth, button.width)
   }
   flyoutWidth += this.MARGIN * 1.5 + this.tabWidth_
   flyoutWidth *= this.workspace_.scale
   flyoutWidth += Blockly.Scrollbar.scrollbarThickness
 
   if (this.width_ !== flyoutWidth) {
-    for (const block of blocks) {
-      if (this.RTL) {
-        // With the flyoutWidth known, right-align the blocks.
-        const oldX = block.getRelativeToSurfaceXY().x
-        let newX = flyoutWidth / this.workspace_.scale - this.MARGIN
-        if (!block.outputConnection) {
-          newX -= this.tabWidth_
-        }
-        block.moveBy(newX - oldX, 0)
+    for (const item of items) {
+      if (!this.RTL) break
+      // With the flyoutWidth known, right-align the blocks.
+      const element = item.getElement()
+      if (!element) continue
+      const rect = element.getBoundingRectangle()
+      const oldX = rect.left
+      let newX =
+        flyoutWidth / this.workspace_.scale -
+        rect.getWidth() -
+        this.MARGIN -
+        this.tabWidth_
+      if (!element.outputConnection) {
+        newX -= this.tabWidth_
       }
-      if (this.rectMap_.has(block)) {
-        this.moveRectToBlock_(this.rectMap_.get(block), block)
-      }
-    }
-    if (this.RTL) {
-      // With the flyoutWidth known, right-align the buttons.
-      for (const button of this.buttons_) {
-        const y = button.getPosition().y
-        const x = flyoutWidth / this.workspace_.scale - button.width - this.MARGIN - this.tabWidth_
-        button.moveTo(x, y)
-      }
+      element.moveBy(newX - oldX, 0)
     }
 
     if (
@@ -134,7 +135,7 @@ const cookies = useCookies(['flyout'])
 
 onMounted(() => {
   const flyoutElement = document.querySelector(
-    '#app > section > main > div.blocklyDiv > div > svg.blocklyFlyout'
+    '.blocklyDiv > div > svg.blocklyFlyout'
   )
 
   useMutationObserver(
@@ -167,44 +168,59 @@ onMounted(() => {
 
 <style lang="less">
 div.injectionDiv {
+  > div.blocklyToolbox,
   > div.blocklyToolboxDiv {
     z-index: 4;
-    top: 60px;
+    top: 0;
 
+    box-sizing: border-box;
     width: 60px;
-    height: calc(100% - 60px) !important;
-    padding: 0;
+    height: 100% !important;
+    padding: 0 0 12px;
+
+    overflow-x: hidden;
+    overflow-y: auto;
 
     background: var(--color-bg-2);
 
-    > div > div {
-      > div.blocklyTreeRow {
-        height: initial;
-        margin: 0 4px;
-        padding: 0 !important;
-        border-radius: 4px;
+    &::-webkit-scrollbar {
+      width: 3px;
+    }
 
-        > div.blocklyTreeRowContentContainer {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          padding: 11px 0 6px;
+    &::-webkit-scrollbar-thumb {
+      background: var(--color-fill-4);
+      border-radius: 2px;
+    }
 
-          > span.blocklyTreeLabel {
-            padding: 3px 0;
+    .blocklyToolboxCategory {
+      height: initial;
+      margin: 0 4px;
+      padding: 0 !important;
+      border-radius: 4px;
 
-            font: 13px sans-serif !important;
-            color: var(--color-text-1);
-            text-align: center;
-            white-space: pre-line;
-          }
+      transition: background-color 150ms ease;
+
+      > .blocklyTreeRowContentContainer {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 6px 0 4px;
+
+        > .blocklyToolboxCategoryLabel {
+          padding: 1px 0;
+
+          font: 12px sans-serif !important;
+          line-height: 1.15;
+          color: var(--color-text-1);
+          text-align: center;
+          white-space: pre-line;
         }
       }
+    }
 
-      @media (any-hover: hover) {
-        > div.blocklyTreeRow:not(.blocklyTreeSelected):hover {
-          background-color: rgb(var(--primary-1));
-        }
+    @media (any-hover: hover) {
+      .blocklyToolboxCategory:not(.blocklyToolboxSelected):hover {
+        background-color: rgb(var(--primary-1));
       }
     }
   }

@@ -3,293 +3,210 @@
   "contents": [
     {
       "kind": "category",
-      "name": "控制",
-      "categorystyle": "controller",
+      "name": "事件",
+      "categorystyle": "events",
       "contents": [
-        {
-          "kind": "block",
-          "type": "controls_forever"
-        },
-        {
-          "kind": "block",
-          "type": "controls_repeat_ext",
-          "inputs": {
-            "TIMES": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 1
-                }
-              }
-            }
-          }
-        },
-        {
-          "kind": "block",
-          "type": "controls_for",
-          "inputs": {
-            "FROM": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 1
-                }
-              }
-            },
-            "TO": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 10
-                }
-              }
-            },
-            "BY": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 1
-                }
-              }
-            }
-          }
-        },
-        {
-          "kind": "block",
-          "type": "controls_forEach"
-        },
-        {
-          "kind": "block",
-          "type": "controls_whileUntil"
-        },
-        {
-          "kind": "block",
-          "type": "controls_flow_statements"
-        },
-        {
-          "kind": "sep",
-          "gap": "64"
-        },
-        {
-          "kind": "block",
-          "type": "controls_if"
-        },
-        {
-          "kind": "block",
-          "type": "controls_if",
-          "extraState": {
-            "hasElse": true
-          }
-        },
-        {
-          "kind": "sep",
-          "gap": "64"
-        },
-        {
-          "kind": "block",
-          "type": "logic_ternary",
-          "inline": "true"
-        }
+        { "kind": "block", "type": "start_on_click" },
+        { "kind": "block", "type": "self_listen" },
+        { "kind": "block", "type": "self_broadcast" },
+        { "kind": "block", "type": "self_broadcast_and_wait" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "sprite_on_tap" },
+        { "kind": "block", "type": "on_keydown" },
+        { "kind": "block", "type": "on_swipe" },
+        { "kind": "block", "type": "on_bump_actor" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "when" },
+        { "kind": "block", "type": "received_broadcast" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "start_as_a_mirror" },
+        { "kind": "block", "type": "mirror" },
+        { "kind": "block", "type": "dispose_clone" },
+        { "kind": "block", "type": "get_current_clone_index" },
+        { "kind": "block", "type": "get_clone_num" },
+        { "kind": "block", "type": "get_clone_index_property" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "restart" },
+        { "kind": "block", "type": "stop" }
+      ]
+    },
+    {
+      "kind": "category",
+      "name": "界面",
+      "categorystyle": "interaction",
+      "contents": [
+        { "kind": "block", "type": "self_dialog" },
+        { "kind": "block", "type": "self_dialog_wait" },
+        { "kind": "block", "type": "close_self_dialog" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "self_ask" },
+        { "kind": "block", "type": "get_answer" }
+      ]
+    },
+    {
+      "kind": "category",
+      "name": "控制",
+      "categorystyle": "control",
+      "contents": [
+        { "kind": "block", "type": "wait" },
+        { "kind": "block", "type": "wait_until" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "repeat_n_times" },
+        { "kind": "block", "type": "repeat_forever" },
+        { "kind": "block", "type": "repeat_forever_until" },
+        { "kind": "block", "type": "traverse_number" },
+        { "kind": "block", "type": "traverse_number_value" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "controls_if" },
+        { "kind": "block", "type": "break" }
+      ]
+    },
+    {
+      "kind": "category",
+      "name": "动作",
+      "categorystyle": "actions",
+      "contents": [
+        { "kind": "block", "type": "self_go_forward" },
+        { "kind": "block", "type": "self_move_to" },
+        { "kind": "block", "type": "self_set_position" },
+        { "kind": "block", "type": "self_change_coordinate" },
+        { "kind": "block", "type": "self_glide_to" },
+        { "kind": "block", "type": "self_glide_coordinate" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "self_rotate" },
+        { "kind": "block", "type": "self_set_rotation_type" },
+        { "kind": "block", "type": "self_point_towards" },
+        { "kind": "block", "type": "self_face_to" },
+        { "kind": "block", "type": "self_bounce_off_edge" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "self_move_specify" },
+        { "kind": "block", "type": "self_set_draggable" }
+      ]
+    },
+    {
+      "kind": "category",
+      "name": "外观",
+      "categorystyle": "appearance",
+      "contents": [
+        { "kind": "block", "type": "self_appear" },
+        { "kind": "block", "type": "self_gradually_show_hide" },
+        { "kind": "block", "type": "set_scale" },
+        { "kind": "block", "type": "self_change_scale" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "self_set_effect" },
+        { "kind": "block", "type": "self_change_effect" },
+        { "kind": "block", "type": "clear_all_effects" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "set_sprite_style" },
+        { "kind": "block", "type": "self_prev_next_style" },
+        { "kind": "block", "type": "set_top_bottom_layer" }
+      ]
+    },
+    {
+      "kind": "category",
+      "name": "动画",
+      "categorystyle": "animation",
+      "contents": [
+        { "kind": "block", "type": "self_stress_animation" },
+        { "kind": "block", "type": "self_appear_animation" }
+      ]
+    },
+    {
+      "kind": "category",
+      "name": "侦测",
+      "categorystyle": "sensing",
+      "contents": [
+        { "kind": "block", "type": "bump_into" },
+        { "kind": "block", "type": "bump_into_color" },
+        { "kind": "block", "type": "out_of_boundary" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "coordinate_of_sprite" },
+        { "kind": "block", "type": "style_of_sprite" },
+        { "kind": "block", "type": "appearance_of_sprite" },
+        { "kind": "block", "type": "effect_of_sprite" },
+        { "kind": "block", "type": "distance_to" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "mouse_down" },
+        { "kind": "block", "type": "check_key" },
+        { "kind": "block", "type": "get_mouse_info" },
+        { "kind": "block", "type": "get_stage_info" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "timer" },
+        { "kind": "block", "type": "reset_timer" },
+        { "kind": "block", "type": "set_timer_state" }
       ]
     },
     {
       "kind": "category",
       "name": "运算",
-      "categorystyle": "calculation",
+      "categorystyle": "operator",
       "contents": [
-        {
-          "kind": "block",
-          "type": "math_number",
-          "fields": {
-            "NUM": 0
-          }
-        },
-        {
-          "kind": "block",
-          "type": "math_arithmetic",
-          "inputs": {
-            "A": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 0
-                }
-              }
-            },
-            "B": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 0
-                }
-              }
-            }
-          }
-        },
-        {
-          "kind": "block",
-          "type": "math_random_int",
-          "inputs": {
-            "FROM": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 0
-                }
-              }
-            },
-            "TO": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 5
-                }
-              }
-            }
-          }
-        },
-        {
-          "kind": "sep",
-          "gap": "64"
-        },
-        {
-          "kind": "block",
-          "type": "logic_boolean"
-        },
-        {
-          "kind": "block",
-          "type": "logic_compare"
-        },
-        {
-          "kind": "block",
-          "type": "logic_operation"
-        },
-        {
-          "kind": "block",
-          "type": "logic_negate"
-        },
-        {
-          "kind": "sep",
-          "gap": "64"
-        },
-        {
-          "kind": "block",
-          "type": "math_round"
-        },
-        {
-          "kind": "block",
-          "type": "math_modulo"
-        },
-        {
-          "kind": "block",
-          "type": "math_evenly_divisible",
-          "inputs": {
-            "DIVIDEND": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 9
-                }
-              }
-            },
-            "DIVISOR": {
-              "block": {
-                "type": "math_number",
-                "fields": {
-                  "NUM": 3
-                }
-              }
-            }
-          }
-        },
-        {
-          "kind": "block",
-          "type": "math_number_property"
-        },
-        {
-          "kind": "block",
-          "type": "math_trig"
-        },
-        {
-          "kind": "block",
-          "type": "math_single"
-        },
-        {
-          "kind": "sep",
-          "gap": "64"
-        },
-        {
-          "kind": "block",
-          "type": "text"
-        },
-        {
-          "kind": "block",
-          "type": "text_join",
-          "inline": "true",
-          "extraState": {
-            "itemCount": 2
-          }
-        },
-        {
-          "kind": "block",
-          "type": "lists_split"
-        },
-        {
-          "kind": "block",
-          "type": "text_indexOf"
-        },
-        {
-          "kind": "block",
-          "type": "text_charAt"
-        },
-        {
-          "kind": "block",
-          "type": "text_getSubstring"
-        },
-        {
-          "kind": "block",
-          "type": "text_replace"
-        },
-        {
-          "kind": "block",
-          "type": "text_count"
-        },
-        {
-          "kind": "block",
-          "type": "text_length"
-        },
-        {
-          "kind": "block",
-          "type": "text_changeCase"
-        },
-        {
-          "kind": "block",
-          "type": "text_trim"
-        },
-        {
-          "kind": "block",
-          "type": "math_types"
-        }
+        { "kind": "block", "type": "math_number" },
+        { "kind": "block", "type": "math_arithmetic" },
+        { "kind": "block", "type": "math_modulo" },
+        { "kind": "block", "type": "math_round" },
+        { "kind": "block", "type": "math_single" },
+        { "kind": "block", "type": "math_trig" },
+        { "kind": "block", "type": "math_number_property" },
+        { "kind": "block", "type": "random" },
+        { "kind": "block", "type": "divisible_by" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "logic_compare" },
+        { "kind": "block", "type": "logic_operation" },
+        { "kind": "block", "type": "logic_negate" },
+        { "kind": "block", "type": "logic_boolean" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "text" },
+        { "kind": "block", "type": "text_join" },
+        { "kind": "block", "type": "text_length" },
+        { "kind": "block", "type": "text_contain" },
+        { "kind": "block", "type": "text_select" },
+        { "kind": "block", "type": "text_split" },
+        { "kind": "block", "type": "convert_type" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "get_time" },
+        { "kind": "block", "type": "color_picker" }
+      ]
+    },
+    {
+      "kind": "category",
+      "name": "画笔",
+      "categorystyle": "pen",
+      "contents": [
+        { "kind": "block", "type": "self_pen_down" },
+        { "kind": "block", "type": "self_pen_up" },
+        { "kind": "block", "type": "clear_drawing" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "self_set_pen_size" },
+        { "kind": "block", "type": "self_change_pen_size" },
+        { "kind": "block", "type": "self_set_pen_color" },
+        { "kind": "block", "type": "set_pen_layer" }
+      ]
+    },
+    {
+      "kind": "category",
+      "name": "声音",
+      "categorystyle": "audio",
+      "contents": [
+        { "kind": "block", "type": "play_audio" },
+        { "kind": "block", "type": "play_audio_and_wait" },
+        { "kind": "block", "type": "stop_audio" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "play_words_audio" },
+        { "kind": "block", "type": "set_volume" }
       ]
     },
     {
       "kind": "category",
       "name": "变量",
       "categorystyle": "variable",
-      "custom": "VARIABLE",
       "contents": [
-        {
-          "kind": "block",
-          "type": "variables_set"
-        },
-        {
-          "kind": "block",
-          "type": "math_change"
-        },
-        {
-          "kind": "block",
-          "type": "variables_get"
-        }
+        { "kind": "button", "text": "新建变量", "callbackKey": "CREATE_VARIABLE" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "variables_set" },
+        { "kind": "block", "type": "change_variables" },
+        { "kind": "block", "type": "variables_get" },
+        { "kind": "block", "type": "show_hide_variables" }
       ]
     },
     {
@@ -297,70 +214,36 @@
       "name": "列表",
       "categorystyle": "list",
       "contents": [
-        {
-          "kind": "block",
-          "type": "lists_create_empty"
-        },
-        {
-          "kind": "block",
-          "type": "lists_create_with",
-          "inline": "true",
-          "extraState": {
-            "itemCount": 1
-          }
-        },
-        {
-          "kind": "block",
-          "type": "lists_push"
-        },
-        {
-          "kind": "block",
-          "type": "lists_insert"
-        },
-        {
-          "kind": "block",
-          "type": "lists_delete"
-        },
-        {
-          "kind": "block",
-          "type": "lists_set"
-        },
-        {
-          "kind": "sep",
-          "gap": "64"
-        },
-        {
-          "kind": "block",
-          "type": "lists_get"
-        },
-        {
-          "kind": "block",
-          "type": "lists_length"
-        },
-        {
-          "kind": "block",
-          "type": "lists_index"
-        },
-        {
-          "kind": "block",
-          "type": "lists_includes"
-        }
+        { "kind": "button", "text": "新建列表", "callbackKey": "CREATE_LIST" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "list_get" },
+        { "kind": "block", "type": "list_item" },
+        { "kind": "block", "type": "list_length" },
+        { "kind": "block", "type": "list_append" },
+        { "kind": "block", "type": "list_insert_value" },
+        { "kind": "block", "type": "replace_list_item" },
+        { "kind": "block", "type": "delete_list_item" },
+        { "kind": "block", "type": "list_copy" },
+        { "kind": "block", "type": "show_hide_list" },
+        { "kind": "block", "type": "list_is_exist" },
+        { "kind": "block", "type": "list_index_of" },
+        { "kind": "block", "type": "temporary_list" }
       ]
     },
     {
       "kind": "category",
       "name": "函数",
       "categorystyle": "function",
-      "custom": "PROCEDURE",
       "contents": [
-        {
-          "kind": "block",
-          "type": "procedures_defnoreturn"
-        },
-        {
-          "kind": "block",
-          "type": "procedures_defreturn"
-        }
+        { "kind": "button", "text": "新建函数", "callbackKey": "CREATE_FUNCTION" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "procedures_2_defnoreturn" },
+        { "kind": "block", "type": "procedures_2_return_value" },
+        { "kind": "block", "type": "procedures_2_stable_parameter" },
+        { "kind": "block", "type": "procedures_2_parameter" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "procedures_2_callnoreturn" },
+        { "kind": "block", "type": "procedures_2_callreturn" }
       ]
     }
   ]

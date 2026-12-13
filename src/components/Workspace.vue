@@ -1,18 +1,36 @@
 <template>
   <div class="blocklyDiv" ref="blocklyDiv"></div>
+  <a-modal
+    v-model:visible="variableDialog.visible"
+    :title="variableDialog.title"
+    width="auto"
+    @ok="confirmVariableDialog"
+  >
+    <div class="kn-variable-dialog">
+      <a-input v-model="variableDialog.name" placeholder="请输入名称" />
+      <a-radio-group v-model="variableDialog.scope" type="button">
+        <a-radio value="global">全局</a-radio>
+        <a-radio v-if="variableDialog.allowLocal" value="actor">
+          {{ variableDialog.scopeLabel }}
+        </a-radio>
+      </a-radio-group>
+    </div>
+  </a-modal>
 </template>
 
 <script setup>
 import '@blockly/block-plus-minus'
 
 import { WorkspaceSearch } from '@blockly/plugin-workspace-search'
-import Blockly from 'blockly'
-import { onMounted, ref } from 'vue'
+import * as Blockly from 'blockly'
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 
 import toolboxConfig from '../assets/toolbox.json'
-import { block_style } from '../blocks/patch'
+import { installBlocks } from '../kitten/blocks'
+import { createVariable, VARIABLE_TYPES } from '../kitten/model'
 import * as zh from '../msg/zh.json'
 import { useStore } from '../store/store'
+import { CodemaoDragger } from '../theme/codemao.dragging.js'
 
 Blockly.setLocale(zh)
 
@@ -21,97 +39,216 @@ Blockly.FlyoutButton.BORDER_RADIUS = 4
 Blockly.FlyoutButton.TEXT_MARGIN_X = 10
 Blockly.FlyoutButton.TEXT_MARGIN_Y = 10
 
-block_style('lists_create_with', 'list')
-block_style('procedures_defnoreturn', 'function')
-block_style('procedures_defreturn', 'function')
-block_style('procedures_ifreturn', 'function')
-block_style('procedures_callnoreturn', 'function')
-block_style('procedures_callreturn', 'function')
+installBlocks()
 
 const blocklyDiv = ref()
 const store = useStore()
 const options = {
+  plugins: {
+    [Blockly.registry.Type.BLOCK_DRAGGER]: CodemaoDragger,
+  },
   toolbox: toolboxConfig,
   media: '/media',
   trashcan: false,
   zoom: {
     controls: true,
     wheel: true,
-    startScale: 0.8,
+    startScale: 0.85,
     maxScale: 1.4,
-    minScale: 0.5
+    minScale: 0.4,
   },
   move: {
     scrollbars: true,
     drag: true,
-    wheel: true
+    wheel: true,
   },
   theme: 'codemao',
-  renderer: 'codemao'
+  renderer: 'codemao',
+  grid: {
+    spacing: 24,
+    length: 1,
+    colour: '#e6e8ef',
+    snap: false,
+  },
+}
+
+let resizeTimer = null
+
+// 新建变量 / 列表的弹窗：一次输入名称并选择作用域（全局 / 角色）
+const variableDialog = reactive({
+  visible: false,
+  title: '新建变量',
+  name: '',
+  scope: 'global',
+  scopeLabel: '当前角色',
+  allowLocal: true,
+  kind: 'variable',
+  entityId: '',
+})
+
+function refreshFlyout() {
+  const workspace = store.workspaceSvg
+  if (!workspace) return
+  try {
+    const toolbox = workspace.getToolbox()
+    if (!toolbox) return
+    const selected = toolbox.getSelectedItem()
+    if (selected) {
+      toolbox.setSelectedItem(null)
+      toolbox.setSelectedItem(selected)
+    }
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function openVariableDialog(kind) {
+  const target = store.currentTarget
+  const project = store.project
+  let entityId = ''
+  if (target.type === 'actor') entityId = target.id || ''
+  else if (target.type === 'scene') entityId = target.id || ''
+  const actor =
+    target.type === 'actor' ? project.actors.actorsDict[target.id] : null
+  const scene =
+    target.type === 'scene' ? project.scenes.scenesDict[target.id] : null
+
+  variableDialog.kind = kind
+  variableDialog.title = kind === 'list' ? '新建列表' : '新建变量'
+  variableDialog.name = kind === 'list' ? '列表1' : '变量1'
+  variableDialog.scope = 'global'
+  variableDialog.entityId = entityId
+  variableDialog.allowLocal = Boolean(entityId)
+  variableDialog.scopeLabel = actor
+    ? `当前角色（${actor.name}）`
+    : scene
+      ? `当前背景（${scene.name}）`
+      : '当前角色'
+  variableDialog.visible = true
+}
+
+function confirmVariableDialog() {
+  const name = String(variableDialog.name || '').trim()
+  const { kind, entityId, scope } = variableDialog
+  variableDialog.visible = false
+  if (!name) return
+  const isGlobal = scope === 'global' || !entityId
+  const type =
+    kind === 'list'
+      ? isGlobal
+        ? VARIABLE_TYPES.LIST
+        : VARIABLE_TYPES.LOCAL_LIST
+      : isGlobal
+        ? VARIABLE_TYPES.VARIABLE
+        : VARIABLE_TYPES.LOCAL_VARIABLE
+  createVariable(store.project, { name, type, entityId: isGlobal ? '' : entityId })
+  store.touchToolkit()
+  refreshFlyout()
 }
 
 onMounted(() => {
-  store.$patch((state)=>{
-state.workspaceSvg = Blockly.inject(blocklyDiv.value, options)
-    state.searchPlugin =  new WorkspaceSearch(store.workspaceSvg)
+  store.$patch((state) => {
+    state.workspaceSvg = Blockly.inject(blocklyDiv.value, options)
+  })
+  store.$patch((state) => {
+    state.searchPlugin = new WorkspaceSearch(state.workspaceSvg)
   })
   store.searchPlugin.setSearchPlaceholder('搜索作品中的积木')
   store.searchPlugin.init()
+
+  if (typeof window !== 'undefined') {
+    window.__kittenBlockly = Blockly
+  }
+
+  // 变量 / 列表创建按钮
+  const workspace = store.workspaceSvg
+  workspace.registerButtonCallback('CREATE_VARIABLE', () => {
+    openVariableDialog('variable')
+  })
+  workspace.registerButtonCallback('CREATE_LIST', () => {
+    openVariableDialog('list')
+  })
+  workspace.registerButtonCallback('CREATE_FUNCTION', () => {
+    Blockly.dialog.prompt('函数名：', '函数1', (name) => {
+      if (!name) return
+      Blockly.dialog.prompt('参数（用逗号分隔，可留空）：', '', (paramText) => {
+        const params = String(paramText || '')
+          .split(/[,，]/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+        store.createProcedure(name, params)
+        store.touchToolkit()
+        refreshFlyout()
+      })
+    })
+  })
+
+  store.loadWorkspace()
+
+  window.addEventListener('resize', handleResize)
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+})
+
+function handleResize() {
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    if (store.workspaceSvg) Blockly.svgResize(store.workspaceSvg)
+  }, 120)
+}
 </script>
 
 <style lang="less">
-#app > section {
+.kn-variable-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 260px;
+}
+
+.blocklyDiv {
+  width: 100%;
   height: 100%;
+  text-align: left;
 
-  > main {
-    height: 100%;
+  > div.injectionDiv {
+    > svg.blocklySvg {
+      background-color: var(--color-bg-1);
 
-    > div.blocklyDiv {
-      width: 100%;
-      height: 100%;
-      text-align: left;
+      > g.blocklyWorkspace > rect.blocklyMainBackground {
+        stroke: none;
+      }
+    }
 
-      > div.injectionDiv {
-        > svg.blocklySvg {
-          background-color: var(--color-bg-1);
+    > svg.blocklyMainWorkspaceScrollbar {
+      opacity: 0;
+      transition: opacity ease 200ms;
 
-          > g.blocklyWorkspace > rect.blocklyMainBackground {
-            stroke: none;
-          }
-        }
+      > g > rect.blocklyScrollbarHandle {
+        fill: var(--color-fill-4);
+      }
+    }
 
-        > svg.blocklyMainWorkspaceScrollbar {
-          opacity: 0;
-          transition: opacity ease 200ms;
+    > svg.blocklyScrollbarHorizontal {
+      margin-top: 1px;
 
-          > g > rect.blocklyScrollbarHandle {
-            fill: var(--color-fill-4);
-          }
-        }
+      > g > rect.blocklyScrollbarHandle {
+        height: 9px;
+      }
+    }
 
-        > svg.blocklyScrollbarHorizontal {
-          margin-top: 1px;
-
-          > g > rect.blocklyScrollbarHandle {
-            height: 9px;
-          }
-        }
-
-        > svg.blocklyScrollbarVertical {
-          > g > rect.blocklyScrollbarHandle {
-            width: 9px;
-          }
-        }
+    > svg.blocklyScrollbarVertical {
+      > g > rect.blocklyScrollbarHandle {
+        width: 9px;
       }
     }
   }
+}
 
-  > main:hover {
-    > div.blocklyDiv > div > svg.blocklyMainWorkspaceScrollbar {
-      opacity: 0.8;
-    }
-  }
+.blocklyDiv:hover > div.injectionDiv > svg.blocklyMainWorkspaceScrollbar {
+  opacity: 0.8;
 }
 
 div.blocklyWidgetDiv {

@@ -10,7 +10,7 @@
 
 <script setup>
 import {IconDownload} from '@arco-iconbox/vue-boxy'
-import Blockly from 'blockly'
+import * as Blockly from 'blockly'
 import {onMounted, ref} from 'vue'
 
 const src = ref()
@@ -96,7 +96,9 @@ function workspaceToSvg(workspace, customCss) {
 
 function createBlockArea(scope) {
   const div = document.createElement('div')
-  const head = { blocks: { languageVersion: 0, blocks: [scope.block.toCopyData().saveInfo] } }
+  // Blockly 13 移除了 toCopyData，改用序列化接口复制单个积木。
+  const blockState = Blockly.serialization.blocks.save(scope.block)
+  const head = { blocks: { languageVersion: 0, blocks: [blockState] } }
   const blockArea = Blockly.inject(div, {
     readOnly: true,
     theme: 'codemao',

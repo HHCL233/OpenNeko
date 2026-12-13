@@ -44,7 +44,7 @@ function close() {
 
 onMounted(() => {
   useMutationObserver(
-    document.querySelector('#app > section > main > div.blocklyDiv > div > div'),
+    document.querySelector('.blocklyDiv > div > div'),
     (mutations) => {
       if (mutations[0].target.classList.contains('blocklyToolboxDelete')) {
         open()

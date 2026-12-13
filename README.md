@@ -1,29 +1,28 @@
-# Boxy
+# NekoBox
 
-Boxy 是 Google Blockly 的一个应用实例，
+NekoBox（喵盒）是一个与 KittenN 作品格式（`.bcmkn`）互通的图形化编程编辑器，
+作品可在 NekoBox 与 KittenN 之间互相打开。
+
+外壳沿用 Boxy —— Google Blockly 的一个应用实例，
 对 Blockly 进行了较为完善的配置，
 你可以用它快速地进行 Blockly 开发。
 
 # 安装
 
 1. **环境检查： 确保你的电脑已经安装了最新版本的 Node.js。**
-   Boxy 是纯客户端 Web 应用，
+   NekoBox 是纯客户端 Web 应用，
    仅使用 Node.js 进行自动化处理。
 
-2. **克隆仓库：将本仓库克隆到本地。** Gitee 和 Github 克隆分别如下：
+2. **克隆仓库：将本仓库克隆到本地。**
 
    ```shell
-   git clone https://gitee.com/coco-central/boxy.git
-   ```
-
-   ```shell
-   git clone https://github.com/coco-central/boxy.git
+   git clone <本仓库地址>
    ```
 
 3. **环境配置：配置本地开发环境。**
 
    ```shell
-   cd boxy
+   cd nekobox
    ```
 
    ```shell
