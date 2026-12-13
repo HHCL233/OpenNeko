@@ -48,6 +48,15 @@ export class CodemaoBlockDragStrategy extends Blockly.dragging.BlockDragStrategy
     local.connect(neighbour)
     const connected = (local.isSuperior() ? neighbour : local).getSourceBlock()
     const root = this.block.getRootBlock()
+
+    // 插到链条中间时，原来的下方积木会被重新挂到被拖积木的 next 上。
+    // Blockly 只在 render() 里调用 tightenChildrenEfficiently()，这条路径
+    // 不会触发重绘，下方积木会保留旧的相对位置。连接后主动重绘两端，
+    // 保证整条链严格对齐。
+    for (const block of [this.block, connected]) {
+      if (block && !block.isDeadOrDying()) block.render()
+    }
+
     Blockly.renderManagement.finishQueuedRenders().then(() => {
       if (!connected.isDeadOrDying()) connectionEffect(connected)
       setTimeout(() => {

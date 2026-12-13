@@ -80,54 +80,65 @@
     <div
       v-if="tab === 'actors' && selectedActor"
       :key="'actor-' + selectedActor.id"
-      class="costume-panel"
+      class="actor-props"
     >
-      <div class="costume-header">
-        <a-input
-          v-model="actorName"
-          size="mini"
-          class="costume-name"
-          @change="handleRenameActor"
-        />
-        <a-space>
-          <a-tooltip content="添加造型">
-            <a-button type="text" size="mini" @click="handleAddCostume">
-              <template #icon><icon-plus /></template>
-            </a-button>
-          </a-tooltip>
-          <a-popconfirm content="确定删除这个角色吗？" @ok="handleDeleteActor">
-            <a-button type="text" size="mini" status="danger">
-              <template #icon><icon-delete /></template>
-            </a-button>
-          </a-popconfirm>
-        </a-space>
-      </div>
-      <div class="costume-size">
-        <span class="size-label">大小</span>
-        <a-slider
-          class="size-slider"
-          :model-value="actorScale"
-          :min="1"
-          :max="400"
-          :show-tooltip="false"
-          @change="handleActorScale"
-        />
-        <span class="size-value">{{ actorScale }}%</span>
-      </div>
-      <a-scrollbar style="overflow: auto; max-height: 120px">
-        <div class="costume-list">
-          <div
-            v-for="styleId in selectedActor.styles"
-            :key="styleId"
-            class="costume-item"
-            :class="{ selected: selectedActor.currentStyleId === styleId }"
-            @click="handleSelectCostume(styleId)"
-          >
-            <img v-if="thumb(styleId)" :src="thumb(styleId)" alt="" />
-            <span v-else class="sprite-placeholder">?</span>
+      <div class="props-head">
+        <div class="props-thumb">
+          <img v-if="thumb(selectedActor.currentStyleId)" :src="thumb(selectedActor.currentStyleId)" alt="" />
+          <span v-else class="sprite-placeholder">?</span>
+        </div>
+        <div class="props-main">
+          <div class="props-name-row">
+            <a-input
+              v-model="actorName"
+              size="small"
+              class="props-name"
+              @change="handleRenameActor"
+            />
+            <a-popconfirm content="确定删除这个角色吗？" @ok="handleDeleteActor">
+              <a-button class="props-delete" type="text" size="small" status="danger">
+                <template #icon><icon-delete /></template>
+              </a-button>
+            </a-popconfirm>
+          </div>
+          <div class="props-size">
+            <span class="props-size-label">大小</span>
+            <a-slider
+              class="props-size-slider"
+              :model-value="actorScale"
+              :min="1"
+              :max="400"
+              :show-tooltip="false"
+              @change="handleActorScale"
+            />
+            <span class="props-size-value">{{ actorScale }}%</span>
           </div>
         </div>
-      </a-scrollbar>
+      </div>
+
+      <div class="props-section">
+        <div class="props-section-head">
+          <span class="props-section-title">造型</span>
+          <span class="props-section-count">{{ selectedActor.styles.length }}</span>
+        </div>
+        <a-scrollbar style="overflow: auto; max-height: 124px">
+          <div class="costume-list">
+            <div
+              v-for="styleId in selectedActor.styles"
+              :key="styleId"
+              class="costume-item"
+              :class="{ selected: selectedActor.currentStyleId === styleId }"
+              @click="handleSelectCostume(styleId)"
+            >
+              <img v-if="thumb(styleId)" :src="thumb(styleId)" alt="" />
+              <span v-else class="sprite-placeholder">?</span>
+            </div>
+            <button class="costume-add" title="添加造型" @click="handleAddCostume">
+              <icon-plus />
+            </button>
+          </div>
+        </a-scrollbar>
+      </div>
     </div>
     <div
       v-else-if="tab === 'scenes' && selectedScene"
@@ -636,28 +647,121 @@ function handleAddSceneStyle() {
   animation: sprite-panel-in 220ms ease both;
 }
 
-.costume-size {
+.actor-props {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-2);
+
+  animation: sprite-panel-in 220ms ease both;
+}
+
+.props-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+
+  padding: 2px 2px 10px;
+}
+
+.props-thumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+
+  width: 56px;
+  height: 56px;
+
+  background: var(--color-fill-2);
+  border-radius: 10px;
+
+  img {
+    max-width: 50px;
+    max-height: 50px;
+    object-fit: contain;
+  }
+}
+
+.props-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+
+  min-width: 0;
+}
+
+.props-name-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.props-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.props-delete {
+  flex: none;
+}
+
+.props-size {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+.props-size-label {
+  flex: none;
+
+  font-size: 12px;
+  color: var(--color-text-2);
+}
+
+.props-size-slider {
+  flex: 1;
+
+  min-width: 60px;
+}
+
+.props-size-value {
+  flex: none;
+
+  box-sizing: border-box;
+  min-width: 46px;
+  padding: 1px 6px;
+
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-2);
+  text-align: center;
+
+  background: var(--color-fill-2);
+  border-radius: 6px;
+}
+
+.props-section {
+  padding: 8px 2px 0;
+  border-top: 1px dashed var(--color-border-2);
+}
+
+.props-section-head {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
 
   margin-bottom: 6px;
+}
 
-  .size-label {
-    font-size: 12px;
-    color: var(--color-text-2);
-  }
+.props-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
 
-  .size-slider {
-    flex: 1;
-  }
-
-  .size-value {
-    width: 36px;
-    font-size: 12px;
-    color: var(--color-text-3);
-    text-align: right;
-  }
+.props-section-count {
+  font-size: 11px;
+  color: var(--color-text-3);
 }
 
 .costume-header {
@@ -667,10 +771,6 @@ function handleAddSceneStyle() {
 
   margin-bottom: 6px;
 
-  .costume-name {
-    width: 120px;
-  }
-
   .scene-label {
     font-size: 12px;
     color: var(--color-text-2);
@@ -679,8 +779,40 @@ function handleAddSceneStyle() {
 
 .costume-list {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+
   padding: 2px;
+}
+
+.costume-add {
+  cursor: pointer;
+
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 46px;
+  height: 46px;
+
+  font-size: 16px;
+  color: var(--color-text-3);
+
+  background: transparent;
+  border: 2px dashed var(--color-border-3);
+  border-radius: 8px;
+
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+
+  &:hover {
+    color: rgb(var(--primary-6));
+    background: var(--color-fill-1);
+    border-color: rgb(var(--primary-5));
+  }
 }
 
 .costume-item {

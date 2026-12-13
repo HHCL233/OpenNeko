@@ -1,13 +1,13 @@
-# NekoBox
+# OpenNeko
 
-NekoBox（喵盒）是一个与`.bcmkn`作品格式互通的图形化编程编辑器，
+OpenNeko 是一个与 `.bcmkn` 作品格式互通的图形化编程编辑器，
 
 基于 Boxy 进行开发。
 
 # 安装
 
 1. **环境检查： 确保你的电脑已经安装了最新版本的 Node.js。**
-   NekoBox 是纯客户端 Web 应用，
+   OpenNeko 是纯客户端 Web 应用，
    仅使用 Node.js 进行自动化处理。
 
 2. **克隆仓库：将本仓库克隆到本地。**
@@ -19,7 +19,7 @@ NekoBox（喵盒）是一个与`.bcmkn`作品格式互通的图形化编程编�
 3. **环境配置：配置本地开发环境。**
 
    ```shell
-   cd nekobox
+   cd openneko
    ```
 
    ```shell

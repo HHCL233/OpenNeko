@@ -223,6 +223,14 @@ function installDefBlock() {
     rebuildParams_() {
       rebuildDefParams(this)
     },
+    /**
+     * 定义块不允许复制/粘贴：粘贴出来的是同一个函数的第二份定义，
+     * 节点 id 与参数 id 都会和原定义冲突（proceduresDict 里会写入两条
+     * 同 id 的定义），重新载入后参数槽会错乱甚至丢失。
+     */
+    toCopyData() {
+      return null
+    },
     mutationToDom() {
       const proc = getProcedure(this.getFieldValue('NAME'))
       return Blockly.utils.xml.textToDom(defMutation(proc ? proc.params : []))

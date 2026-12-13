@@ -79,7 +79,12 @@ export function themeCSS(selector) {
       }`,
     `${selector} .blocklyHighlightedConnectionPath { pointer-events: none; }`,
     `${selector} .blocklyInsertionMarker { opacity: 1; pointer-events: none; }`,
-    `${selector} .blocklyInsertionMarker > :not(.blocklyPath) { display: none !important; }`,
+    // 只隐藏插入标记自身的字段/图标。拖拽悬停时 Blockly 会把被顶开的下方积木
+    // 临时挂到标记下面（它们是 .blocklyDraggable），这条规则如果把它们一起
+    // 隐藏，就会表现为“插入积木时下方的整条链消失”。
+    `${selector} .blocklyInsertionMarker > :not(.blocklyPath):not(.blocklyDraggable) {
+        display: none !important;
+      }`,
     `${selector} .blocklyInsertionMarker > .blocklyPath {
         display: block;
         fill: rgb(0 0 0 / 20%);

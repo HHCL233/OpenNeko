@@ -1,7 +1,7 @@
 <template>
   <header class="kn-header">
     <div class="kn-header-left">
-      <img class="kn-logo" alt="Logo" src="../assets/nekobox.png" />
+      <img class="kn-logo" alt="Logo" src="../assets/openneko.png" />
       <a-input
         v-model="projectName"
         class="kn-project-name"

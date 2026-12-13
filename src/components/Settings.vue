@@ -34,18 +34,14 @@
       </a-space>
       <a-space>
         <p>主题</p>
-        <a-radio-group
-          :model-value="visualTheme"
-          type="button"
-          @change="handleVisualThemeChange"
-        >
+        <a-radio-group :model-value="visualTheme" type="button" @change="handleVisualThemeChange">
           <a-radio value="classic">经典</a-radio>
           <a-radio value="pop">流行</a-radio>
         </a-radio-group>
       </a-space>
     </div>
     <template #footer>
-      <span style="color: var(--color-text-4)">Copyright 2023 Coconut Studio</span>
+      <span style="color: var(--color-text-4)">Powered By Boxy</span>
     </template>
   </a-modal>
 </template>

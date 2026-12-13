@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="NekoBox">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="OpenNeko">
   <!-- 盒子：纯色圆角方块。无渐变、无阴影、无发光 -->
   <rect width="512" height="512" rx="116" fill="#4062F6" />
   <!-- 猫头：方形脸 + 圆头尖耳，呼应“猫 + 盒子” -->

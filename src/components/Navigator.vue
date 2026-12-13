@@ -1,7 +1,7 @@
 <template>
   <a-trigger :trigger="['hover', 'click']" position="rt" v-model:popup-visible="visible">
     <div id="logo" @click="handleIconClick">
-      <img alt="Logo" src="../assets/nekobox.png" width="36" height="36" />
+      <img alt="Logo" src="../assets/openneko.png" width="36" height="36" />
     </div>
     <template #content>
       <div class="navigatorMenu">

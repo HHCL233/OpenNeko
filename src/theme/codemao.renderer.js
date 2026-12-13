@@ -20,6 +20,16 @@ import {
 const { Types } = Blockly.blockRendering
 
 /**
+ * 行宽在极端情况下可能还没测量出来（例如粘贴后立即绘制）。
+ * 这个值会直接拼进 SVG path，一旦是 undefined / NaN，整条轮廓就会失效，
+ * 积木会整体“消失”，所以这里统一兜底成 0。
+ */
+const rowWidth = (row) => {
+  const width = row.boxyNaturalWidth ?? row.width
+  return Number.isFinite(width) ? width : 0
+}
+
+/**
  * 形状规则来自 boxy-next 的 KittenN 复刻：扁平连接、胶囊取值、
  * 40px 语句行与固定圆角。颜色仍由 codemao.theme.js 提供。
  */
@@ -477,10 +487,13 @@ class CustomDrawer extends Blockly.zelos.Drawer {
       )
       const width = Math.max(
         info.layout.metrics.controlMin,
-        ...headers.map((row) => left + row.boxyNaturalWidth)
+        ...headers.map((row) => left + rowWidth(row))
       )
       this.drawRoundedEnd_(width, segmentTop, row.yPos)
-      const innerLeft = row.xPos + row.statementEdge
+      const statementEdge = Number.isFinite(row.statementEdge)
+        ? row.statementEdge
+        : METRICS.statementPadding
+      const innerLeft = row.xPos + statementEdge
       const cavityBottom = row.yPos + row.height
       const cavityCorner = info.layout.metrics.cavityRadius
       this.outlinePath_ += !cavityCorner
@@ -538,7 +551,7 @@ class CustomDrawer extends Blockly.zelos.Drawer {
     )
     const headerWidth = Math.max(
       METRICS.statementMin,
-      ...headerRows.map((row) => row.boxyNaturalWidth ?? row.width)
+      ...headerRows.map(rowWidth)
     )
     this.outlinePath_ = startHatPath(headerWidth, headerBottom)
     this.block_.pathObject.setStartBadge(info.layout.hat.icon)

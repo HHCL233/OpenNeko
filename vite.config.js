@@ -12,8 +12,8 @@ export default defineConfig({
     vitePluginForArco({ theme: '@arco-themes/vue-boxy', style: true }),
     copy({
       targets: [
-        { src: './src/assets/nekobox.png', dest: './dist' },
-        { src: './src/assets/nekobox-maskable.png', dest: './dist' },
+        { src: './src/assets/openneko.png', dest: './dist' },
+        { src: './src/assets/openneko-maskable.png', dest: './dist' },
         { src: './src/assets/favicon.ico', dest: './dist' },
         { src: './node_modules/blockly/media/*', dest: './dist/media' }
       ],
@@ -30,7 +30,7 @@ export default defineConfig({
             urlPattern: /.*/i,
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'boxy-cache',
+              cacheName: 'openneko-cache',
               expiration: {
                 maxEntries: 10,
                 maxAgeSeconds: 60 * 60 * 24 * 30
@@ -43,20 +43,20 @@ export default defineConfig({
         ]
       },
       manifest: {
-        name: 'NekoBox',
-        short_name: 'NekoBox',
+        name: 'OpenNeko',
+        short_name: 'OpenNeko',
         description: 'KittenN 风格的图形化编程编辑器，作品格式与 KittenN 互通。',
         theme_color: '#4062f6',
         start_url: '/',
-        id: 'nekobox',
+        id: 'openneko',
         icons: [
           {
-            src: 'nekobox.png',
+            src: 'openneko.png',
             sizes: '512x512',
             purpose: 'any'
           },
           {
-            src: 'nekobox-maskable.png',
+            src: 'openneko-maskable.png',
             sizes: '512x512',
             purpose: 'maskable'
           },
