@@ -1,11 +1,8 @@
 # NekoBox
 
-NekoBox（喵盒）是一个与 KittenN 作品格式（`.bcmkn`）互通的图形化编程编辑器，
-作品可在 NekoBox 与 KittenN 之间互相打开。
+NekoBox（喵盒）是一个与`.bcmkn`作品格式互通的图形化编程编辑器，
 
-外壳沿用 Boxy —— Google Blockly 的一个应用实例，
-对 Blockly 进行了较为完善的配置，
-你可以用它快速地进行 Blockly 开发。
+基于 Boxy 进行开发。
 
 # 安装
 
