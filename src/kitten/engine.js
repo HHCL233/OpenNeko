@@ -90,6 +90,9 @@ export class RuntimeEngine {
     this.stageSize = { width: 562, height: 900 }
     this.layers = { peak: [], bottom: [] }
     this.running = false
+    this.currentSceneId = null
+    this.transitionSetting = { direction: 'up', type: 'slide' }
+    this.transition = null
   }
 
   onUpdate(fn) {
@@ -144,9 +147,47 @@ export class RuntimeEngine {
         this.variables[v.id] = v.value === undefined ? 0 : v.value
       }
     })
+    this.currentSceneId =
+      project.scenes.currentSceneId || project.scenes.sortList?.[0] || null
+    this.transitionSetting = { direction: 'up', type: 'slide' }
+    this.transition = null
+    this.swipeHandlers = []
+    this.swipeStart = null
+    this.penStrokes = []
+    this.penLayer = []
+    this._backdropCanvases = new Map()
+    this.broadcastHandlers = {}
+    this.tapHandlers = {}
+    this.keyHandlers = []
+    this.sceneHandlers = []
+    this.cloneHandlers = {}
+    this.cloneCounts = {}
+    this.cloneCounter = 0
+    this.mouse = { x: 0, y: 0, down: false, clickActor: null, clickFlash: 0 }
+    this.keys = new Set()
+    this.timerStart = performance.now()
+    this.timerPaused = false
+    this.timerValue = 0
+    this.answer = ''
+
+    this.loadScene(this.currentSceneId, { start: true })
+    this.notify()
+  }
+
+  currentScene() {
+    if (!this.project || !this.currentSceneId) return null
+    return this.project.scenes.scenesDict[this.currentSceneId] || null
+  }
+
+  /** 载入某个屏幕的角色与事件，并触发「当当前屏幕开始运行」。 */
+  loadScene(sceneId, { start = false } = {}) {
+    const project = this.project
+    if (!project) return
+    const scene = project.scenes.scenesDict[sceneId]
+    if (!scene) return
+    this.currentSceneId = sceneId
     this.actors = {}
     this.actorOrder = []
-    const scene = project.scenes.scenesDict[project.scenes.currentSceneId]
     ;(scene.actorIds || []).forEach((id) => {
       const a = project.actors.actorsDict[id]
       if (!a) return
@@ -173,34 +214,28 @@ export class RuntimeEngine {
     })
     this.penStrokes = []
     this.penLayer = []
-    this._backdropCanvases = new Map()
     this.broadcastHandlers = {}
     this.tapHandlers = {}
     this.keyHandlers = []
-    this.sceneHandlers = []
+    this.swipeHandlers = []
     this.cloneHandlers = {}
     this.cloneCounts = {}
-    this.cloneCounter = 0
-    this.mouse = { x: 0, y: 0, down: false, clickActor: null, clickFlash: 0 }
-    this.keys = new Set()
-    this.timerStart = performance.now()
-    this.timerPaused = false
-    this.timerValue = 0
-    this.answer = ''
 
-    // 注册事件
     const all = []
     Object.values(this.actors).forEach((actor) => {
       const data = project.actors.actorsDict[actor.id]
-      ;(data.nekoBlockJsonList || []).forEach((node) => all.push({ node, actor }))
+      ;(data?.nekoBlockJsonList || []).forEach((node) => all.push({ node, actor }))
     })
     ;(scene.nekoBlockJsonList || []).forEach((node) => all.push({ node, actor: null }))
 
     const starts = []
+    const activations = []
     all.forEach(({ node, actor }) => {
       this.registerEvents(node, actor)
       if (node.type === 'start_on_click') {
         starts.push({ node, actor })
+      } else if (node.type === 'on_running_group_activated') {
+        activations.push({ node: node.next, actor })
       } else if (node.type === 'start_as_a_mirror' && actor) {
         if (!this.cloneHandlers[actor.id]) this.cloneHandlers[actor.id] = []
         this.cloneHandlers[actor.id].push({
@@ -210,18 +245,149 @@ export class RuntimeEngine {
       }
     })
 
-    starts.forEach(({ node, actor }) => {
-      this.spawn(node, this.createContext(actor))
-    })
+    if (start) {
+      starts.forEach(({ node, actor }) => {
+        this.spawn(node, this.createContext(actor))
+      })
+      activations.forEach(({ node, actor }) => {
+        if (node) this.spawn(node, this.createContext(actor))
+      })
+    } else {
+      activations.forEach(({ node, actor }) => {
+        if (node) this.spawn(node, this.createContext(actor))
+      })
+    }
+  }
+
+  resolveScreenId(value) {
+    const project = this.project
+    if (!project) return null
+    const list = project.scenes.sortList || []
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      const idx = Math.round(value) - 1
+      const id = list[idx]
+      if (!id) {
+        console.warn('[kitten] NO_SCREEN_ID', value)
+        return null
+      }
+      return id
+    }
+    if (typeof value !== 'string') {
+      console.warn('[kitten] SUPPORTED_VALUE_TYPE', value)
+      return null
+    }
+    if (value === 'next' || value === 'prev') {
+      const cur = list.indexOf(this.currentSceneId)
+      if (cur < 0) return list[0] || null
+      const idx = value === 'next' ? Math.min(list.length - 1, cur + 1) : Math.max(0, cur - 1)
+      return list[idx] || null
+    }
+    if (project.scenes.scenesDict[value]) return value
+    const byName = list.find((id) => project.scenes.scenesDict[id]?.screenName === value)
+    if (byName) return byName
+    console.warn('[kitten] NO_SCREEN_NAME', value)
+    return null
+  }
+
+  resolveTransition(fromId, toId) {
+    const setting = this.transitionSetting || { direction: 'up', type: 'slide' }
+    let type = String(setting.type || 'none')
+    let direction = String(setting.direction || 'up')
+    // KittenN 中 slide/bounce 以 <type>_<direction> 形式提交给场景管理器。
+    if (type === 'slide' || type === 'bounce') {
+      const combined = `${type}_${direction}`
+      if (/^(slide|bounce)_(up|down|left|right)$/.test(combined)) type = combined
+    }
+    if (type === 'none') return { type: 'none', direction, duration: 0 }
+    const explicit = /^(slide|bounce)_(up|down|left|right)$/.exec(type)
+    if (explicit) {
+      type = explicit[1]
+      direction = explicit[2]
+    }
+    const modern = /^(slide|bounce)_(h|v)$/.test(type)
+    let dir = direction
+    if (modern) {
+      const list = this.project?.scenes?.sortList || []
+      const diff = list.indexOf(toId) - list.indexOf(fromId)
+      const forward = diff >= 0
+      if (type.startsWith('slide')) {
+        dir = type === 'slide_h' ? (forward ? 'left' : 'right') : forward ? 'up' : 'down'
+        type = 'slide'
+      } else {
+        dir = type === 'bounce_h' ? (forward ? 'left' : 'right') : forward ? 'up' : 'down'
+        type = 'bounce'
+      }
+    }
+    const duration = type === 'bounce' ? 1 : type === 'slide' ? 1 : type === 'fade_in_out' ? 0.5 : type === 'distort' ? 0.6 : 0
+    return { type, direction: dir, duration }
+  }
+
+  /** 切换运行屏幕，支持 id / 屏幕名 / next / prev / 序号(从 1 开始)。 */
+  async switchScreen(value) {
+    if (!this.running) return false
+    const targetId = this.resolveScreenId(value)
+    if (!targetId) return false
+    if (targetId === this.currentSceneId) return true
+    const fromId = this.currentSceneId
+    const fromScene = this.project.scenes.scenesDict[fromId]
+    const fromActors = Object.values(this.actors).map((a) => ({ ...a }))
+    const fromPen = [...this.penStrokes]
+    const transition = this.resolveTransition(fromId, targetId)
+
+    // 中止旧屏幕的所有脚本，并把事件/广播作用域切到新屏幕。
+    this.generation++
+    this.transition = transition.type === 'none'
+      ? null
+      : {
+          type: transition.type,
+          direction: transition.direction,
+          fromSceneId: fromId,
+          toSceneId: targetId,
+          fromActors,
+          fromPen,
+          fromBg: fromScene?.currentStyleId,
+          start: performance.now(),
+          duration: transition.duration * 1000,
+        }
+    this.loadScene(targetId)
     this.notify()
+    if (this.transition) this.animateTransition()
+    return true
+  }
+
+  animateTransition() {
+    if (typeof requestAnimationFrame !== 'function') {
+      this.transition = null
+      return
+    }
+    const tick = () => {
+      if (!this.running || !this.transition) return
+      const t = (performance.now() - this.transition.start) / Math.max(1, this.transition.duration)
+      this.notify()
+      if (t >= 1) {
+        this.transition = null
+        this.notify()
+      } else {
+        requestAnimationFrame(tick)
+      }
+    }
+    requestAnimationFrame(tick)
+  }
+
+  transitionProgress() {
+    if (!this.transition) return 1
+    return Math.max(0, Math.min(1, (performance.now() - this.transition.start) / Math.max(1, this.transition.duration)))
   }
 
   stop() {
     this.generation++
     this.running = false
+    this.transition = null
     this.broadcastHandlers = {}
     this.tapHandlers = {}
     this.keyHandlers = []
+    this.swipeHandlers = []
+    this.swipeStart = null
     this.cloneHandlers = {}
     this.cloneCounts = {}
     this.notify()
@@ -240,6 +406,12 @@ export class RuntimeEngine {
       this.tapHandlers[actorId].push({ node: node.next, actor })
     } else if (node.type === 'on_keydown') {
       this.keyHandlers.push({ key: field(node, 'key', '65'), node: node.next, actor })
+    } else if (node.type === 'on_swipe' || node.type === 'on_screen_swipe') {
+      this.swipeHandlers.push({
+        direction: field(node, 'type', field(node, 'direction', 'up')),
+        node: node.next,
+        actor,
+      })
     }
     if (node.next) this.registerEvents(node.next, actor)
   }
@@ -883,6 +1055,29 @@ export class RuntimeEngine {
         return
       }
 
+      /* 多屏幕 */
+      case 'switch_to_screen': {
+        const inputNode = child(node, 'screen_id')
+        let value = inputNode ? this.evalValue(inputNode, ctx) : undefined
+        if (value === undefined || value === null || value === '') {
+          value =
+            field(node, 'screen_id', '') ||
+            field(node, 'screen', '') ||
+            shadowField(node, 'screen_id', 'screen_id', '')
+        }
+        await this.switchScreen(value)
+        throw ABORT
+      }
+      case 'set_screen_transition': {
+        const direction =
+          field(node, 'direction', '') ||
+          shadowField(node, 'direction', 'direction', 'up')
+        const type =
+          field(node, 'type', '') || shadowField(node, 'type', 'type', 'slide')
+        this.transitionSetting = { direction, type }
+        return
+      }
+
       /* 函数 */
       case 'procedures_2_return_value': {
         const value = this.evalValue(child(node, 'VALUE'), ctx)
@@ -1207,6 +1402,11 @@ export class RuntimeEngine {
         const actor = this.resolveActor(field(node, 'sprite', '--self'), ctx.actor)
         if (field(node, 'coordinate', 'x') === 'y') return actor ? actor.y : 0
         return actor ? actor.x : 0
+      }
+      case 'get_screens': {
+        const screenId = field(node, 'screen_id', '')
+        if (screenId && screenId !== '?') return screenId
+        return this.currentSceneId || (this.project?.scenes?.currentSceneId ?? '')
       }
       case 'style_of_sprite': {
         const actor = this.resolveActor(field(node, 'sprite', '--self'), ctx.actor)
@@ -1543,7 +1743,7 @@ export class RuntimeEngine {
     }
 
     // 2. 背景图取色（没有背景图时舞台是纯色底）
-    const scene = this.project && this.project.scenes.scenesDict[this.project.scenes.currentSceneId]
+    const scene = this.currentScene()
     const styleId = scene && scene.currentStyleId
     if (!styleId) return this.colorClose([245, 247, 251], want, 8)
 
@@ -1598,6 +1798,7 @@ export class RuntimeEngine {
     this.mouse.x = x
     this.mouse.y = y
     this.mouse.clickActor = actorId || '--screen'
+    this.swipeStart = { x, y }
     const handlers = this.tapHandlers[actorId || '--screen'] || []
     handlers.forEach((h) => {
       this.spawn(h.node, { actor: h.actor })
@@ -1606,6 +1807,19 @@ export class RuntimeEngine {
 
   pointerUp() {
     this.mouse.down = false
+    if (this.swipeStart && this.swipeHandlers.length) {
+      const dx = this.mouse.x - this.swipeStart.x
+      const dy = this.mouse.y - this.swipeStart.y
+      const threshold = 40
+      if (Math.max(Math.abs(dx), Math.abs(dy)) >= threshold) {
+        const direction =
+          Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'up' : 'down'
+        this.swipeHandlers
+          .filter((h) => h.direction === direction)
+          .forEach((h) => this.spawn(h.node, { actor: h.actor }))
+      }
+    }
+    this.swipeStart = null
   }
 
   pointerMove(x, y) {

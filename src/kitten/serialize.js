@@ -1,5 +1,7 @@
 import * as Blockly from 'blockly'
 
+import { getBlockContext } from './context'
+
 let idMap = null
 
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
@@ -369,12 +371,52 @@ function buildTree(workspace, node, parentBlock, inputName, relation) {
 /**
  * KittenN 的 nekoBlockJsonList -> Blockly 工作区
  */
+function normalizeLegacyScreenNode(node) {
+  if (!node || typeof node !== 'object') return
+  if (
+    node.type === 'get_current_scene' ||
+    node.type === 'scenes_index_get' ||
+    node.type === 'check_screen' ||
+    node.type === 'get_sensing_current_scene'
+  ) {
+    node.type = 'get_screens'
+  }
+  if (node.type === 'switch_to_screen') {
+    const hasInput = node.inputs && node.inputs.screen_id
+    const hasShadow = node.shadows && node.shadows.screen_id
+    if (!hasInput) {
+      let value =
+        node.fields?.screen_id ?? node.fields?.screen ?? node.fields?.screenId ?? ''
+      if (value) {
+        const p = getBlockContext()
+        const scene = p?.scenes?.scenesDict?.[value]
+        if (!scene) {
+          const found = (p?.scenes?.sortList || []).find(
+            (id) => p.scenes.scenesDict[id]?.screenName === value
+          )
+          if (found) value = found
+        }
+      } else {
+        value = getBlockContext()?.scenes?.currentSceneId || ''
+      }
+      if (!hasShadow && value) {
+        node.shadows = node.shadows || {}
+        node.shadows.screen_id = `<shadow type="get_screens"><field name="screen_id">${escapeXml(value)}</field></shadow>`
+      }
+    }
+  }
+  Object.values(node.inputs || {}).forEach(normalizeLegacyScreenNode)
+  Object.values(node.statements || {}).forEach(normalizeLegacyScreenNode)
+  if (node.next) normalizeLegacyScreenNode(node.next)
+}
+
 export function nekoToWorkspace(nekoList, workspace) {
   if (!workspace) return
   workspace.clear()
   Blockly.Events.disable()
   try {
     ;(nekoList || []).forEach((node) => {
+      normalizeLegacyScreenNode(node)
       buildTree(workspace, node, null, null, 'root')
     })
   } finally {

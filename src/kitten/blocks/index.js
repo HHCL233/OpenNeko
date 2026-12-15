@@ -8,8 +8,10 @@ import {
   audioOptions,
   broadcastOptions,
   EFFECT_OPTIONS,
+  getBlockContext,
   KEY_OPTIONS,
   listOptions,
+  screenOptions,
   styleOptions,
   variableOptions,
 } from '../context'
@@ -306,6 +308,12 @@ const EVENTS = [
   {
     type: 'start_on_click',
     text: '当 开始 被点击',
+    style: 'events',
+    next: true,
+  },
+  {
+    type: 'on_running_group_activated',
+    text: '当 当前屏幕开始运行',
     style: 'events',
     next: true,
   },
@@ -984,9 +992,40 @@ const SENSING = [
   },
   {
     type: 'get_screens',
-    text: '当前屏幕名称',
+    text: '%1',
+    args: [RT.drop('screen_id', screenOptions, '')],
     style: 'events',
-    output: 'String',
+    output: ['String', 'Number'],
+  },
+  {
+    type: 'switch_to_screen',
+    text: '切换到屏幕 %1',
+    args: [RT.shadow('screen_id', 'get_screens', 'screen_id', screenOptions, '')],
+    style: 'events',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'set_screen_transition',
+    text: '设置切屏特效为 %1 %2',
+    args: [
+      RT.drop('direction', [
+        ['向上', 'up'],
+        ['向下', 'down'],
+        ['向左', 'left'],
+        ['向右', 'right'],
+      ], 'up'),
+      RT.drop('type', [
+        ['移入', 'slide'],
+        ['弹入', 'bounce'],
+        ['渐显', 'fade_in_out'],
+        ['扭曲', 'distort'],
+        ['无效果', 'none'],
+      ], 'slide'),
+    ],
+    style: 'events',
+    prev: true,
+    next: true,
   },
 ]
 
@@ -1463,7 +1502,7 @@ function defineControlsIf() {
   Blockly.Blocks['controls_if'] = {
     init() {
       this.jsonInit({
-        message0: '如果 %1 那么 %2 否则 %3',
+        message0: '如果 %1 %2 否则 %3',
         args0: [
           { type: 'input_value', name: 'IF0', check: 'Boolean' },
           { type: 'input_statement', name: 'DO0' },
@@ -1489,6 +1528,26 @@ function defineControlsIf() {
       }
     },
   }
+}
+
+function patchScreenBlocks() {
+  const blockDef = Blockly.Blocks.get_screens
+  if (!blockDef || blockDef.__screenPatched) return
+  const orig = blockDef.init
+  blockDef.init = function () {
+    orig.call(this)
+    const p = getBlockContext()
+    const currentId = p?.scenes?.currentSceneId
+    const field = this.getField('screen_id')
+    if (field && currentId) {
+      try {
+        field.setValue(currentId)
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  }
+  blockDef.__screenPatched = true
 }
 
 function defineFallbackBlocks() {
@@ -1568,6 +1627,7 @@ export function installBlocks() {
   define(curated)
   patchShadows(curated)
   patchEventHats(curated)
+  patchScreenBlocks()
 
   // KittenN 函数使用 procId + mutation + 参数积木，需要单独定义。
   PROCEDURE_TYPES.forEach((type) => DEFINED.add(type))

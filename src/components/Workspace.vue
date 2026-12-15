@@ -23,10 +23,11 @@ import '@blockly/block-plus-minus'
 
 import { WorkspaceSearch } from '@blockly/plugin-workspace-search'
 import * as Blockly from 'blockly'
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import toolboxConfig from '../assets/toolbox.json'
 import { installBlocks } from '../kitten/blocks'
+import { DEF_TYPE, RETURN_TYPE } from '../kitten/blocks/procedures'
 import { createVariable, VARIABLE_TYPES } from '../kitten/model'
 import * as zh from '../msg/zh.json'
 import { useStore } from '../store/store'
@@ -43,11 +44,28 @@ installBlocks()
 
 const blocklyDiv = ref()
 const store = useStore()
+
+function buildToolbox() {
+  return {
+    ...toolboxConfig,
+    contents: toolboxConfig.contents.map((category) => {
+      if (!category.contents) return { ...category }
+      const contents = category.contents.filter(
+        (entry) =>
+          category.name !== '函数' ||
+          store.currentTarget?.type === 'procedure' ||
+          (entry.type !== DEF_TYPE && entry.type !== RETURN_TYPE)
+      )
+      return { ...category, contents: [...contents] }
+    }),
+  }
+}
+
 const options = {
   plugins: {
     [Blockly.registry.Type.BLOCK_DRAGGER]: CodemaoDragger,
   },
-  toolbox: toolboxConfig,
+  toolbox: buildToolbox(),
   media: '/media',
   trashcan: false,
   zoom: {
@@ -183,10 +201,35 @@ onMounted(() => {
     })
   })
 
+  // 定义函数 / 返回只能用于函数工作区
+  workspace.addChangeListener((event) => {
+    if (event.type !== Blockly.Events.BLOCK_CREATE) return
+    if (store.currentTarget?.type === 'procedure') return
+    const ids = event.ids || (event.blockId ? [event.blockId] : [])
+    const forbidden = ids
+      .map((id) => workspace.getBlockById(id))
+      .filter((block) => block && (block.type === DEF_TYPE || block.type === RETURN_TYPE))
+    if (!forbidden.length) return
+    Blockly.Events.disable()
+    try {
+      forbidden.forEach((block) => block.dispose(false))
+    } finally {
+      Blockly.Events.enable()
+    }
+  })
+
   store.loadWorkspace()
 
   window.addEventListener('resize', handleResize)
 })
+
+watch(
+  () => store.currentTarget?.type === 'procedure',
+  () => {
+    const workspace = store.workspaceSvg
+    if (workspace) workspace.updateToolbox(buildToolbox())
+  }
+)
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)

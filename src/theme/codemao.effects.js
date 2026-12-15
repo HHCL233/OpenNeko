@@ -102,14 +102,28 @@ export function themeCSS(selector) {
         -webkit-font-smoothing: auto;
       }`,
     `${selector} .blocklyOutlinePath { stroke: #0000001a; stroke-width: 1px; }`,
+    // 对比度：下拉框同样使用压暗的胶囊底框与白字。
+    `${selector} .blocklyFieldRect.blocklyDropdownRect {
+        fill: rgb(0 0 0 / 14%);
+        stroke: none;
+      }`,
+    // 影子参数积木本身就是胶囊底框，把内部字段矩形改成透明而不是 display: none：
+    // 字段仍参与布局，getScaledBBox 才能给下拉菜单和编辑输入框定位。
+    `${selector} .blocklyShadow .blocklyFieldRect,
+       ${selector} .blocklyShadow .blocklyEditableField > .blocklyFieldRect,
+       ${selector} .blocklyShadow .blocklyNonEditableField > .blocklyFieldRect,
+       ${selector} .blocklyShadow .blocklyFieldRect.blocklyDropdownRect {
+        fill: transparent;
+        stroke: none;
+      }`,
     `${selector} .blocklyHtmlInput { color: #344265; background: #fff; }`,
     `${editableHover} > rect,
        ${editableHover} > .blocklyPath { stroke: #0000001a; stroke-width: 1px; }`,
-    `${selector} .blocklyDragging:not(.blocklyShadow):not(.blocklyDragging .blocklyDragging) {
+    `${selector} .blocklyDragging:not(.blocklyShadow):not(.blocklyDragging .blocklyDragging):not(.blocklyComment):not(.blocklyTextInputBubble *) {
         filter: var(--boxy-hover-filter);
       }`,
     `@media (hover: hover) {
-        ${selector} .blocklyDraggable:not(.blocklyShadow):not(.blocklyDisabled):not(.blocklyDragging):hover:not(:has(.blocklyDraggable:not(.blocklyShadow):hover)) {
+        ${selector} .blocklyDraggable:not(.blocklyShadow):not(.blocklyDisabled):not(.blocklyDragging):not(.blocklyComment):not(.blocklyTextInputBubble *):hover:not(:has(.blocklyDraggable:not(.blocklyShadow):hover)) {
           filter: var(--boxy-hover-filter);
         }
       }`

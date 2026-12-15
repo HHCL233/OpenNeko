@@ -30,3 +30,4 @@ coverage
 *.sw?
 
 交接文档.md
+.trae-html-share-packages

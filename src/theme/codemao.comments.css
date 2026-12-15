@@ -1,0 +1,221 @@
+/* 注释样式：工作区便签注释与积木气泡注释统一对齐 Arco 卡片 / 弹层的表面与圆角。 */
+
+.blocklyDiv .injectionDiv {
+  --commentFillColour: var(--color-bg-popup);
+  --commentBorderColour: var(--color-border-2);
+
+  /* 在注入层解析主题 token：注释编辑器位于 <foreignObject> 的 XHTML <body> 中，
+     内部的 body 会被 Arco 的 `body { --color-* }` 规则重置回浅色，不能直接读 token。 */
+  --kn-comment-surface: var(--color-bg-popup);
+  --kn-comment-border: var(--color-border-2);
+  --kn-comment-border-strong: var(--color-border-3);
+  --kn-comment-header: var(--color-fill-2);
+  --kn-comment-text: var(--color-text-1);
+  --kn-comment-text-2: var(--color-text-2);
+  --kn-comment-placeholder: var(--color-text-4);
+  --kn-comment-primary: rgb(var(--primary-6));
+  --kn-comment-scrollbar: var(--color-fill-4);
+  --kn-comment-radius: var(--border-radius-medium);
+  --kn-comment-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  --kn-comment-icon-filter: brightness(0);
+  --kn-comment-icon-opacity: 0.55;
+  --kn-comment-resize-filter: brightness(0);
+  --kn-comment-resize-opacity: 0.45;
+}
+
+body[arco-theme='dark'] .blocklyDiv .injectionDiv {
+  --kn-comment-shadow: 0 6px 16px rgb(0 0 0 / 36%);
+  --kn-comment-icon-filter: brightness(0) invert(1);
+  --kn-comment-icon-opacity: 0.7;
+  --kn-comment-resize-filter: brightness(0) invert(1);
+  --kn-comment-resize-opacity: 0.5;
+}
+
+.blocklyDiv .blocklyMinimalBody {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+}
+
+/* ---------- 工作区便签注释 ---------- */
+
+.blocklyDiv .blocklyComment {
+  filter: drop-shadow(var(--kn-comment-shadow));
+  transition: filter 0.15s ease;
+}
+
+.blocklyDiv .blocklyComment .blocklyCommentHighlight {
+  fill: var(--kn-comment-surface);
+  stroke: var(--kn-comment-border);
+  stroke-width: 1px;
+  rx: var(--kn-comment-radius);
+  ry: var(--kn-comment-radius);
+  transition:
+    fill 0.15s ease,
+    stroke 0.15s ease;
+}
+
+.blocklyDiv .blocklyComment:hover .blocklyCommentHighlight {
+  stroke: var(--kn-comment-border-strong);
+}
+
+.blocklyDiv .blocklyComment.blocklyActiveFocus .blocklyCommentHighlight,
+.blocklyDiv .blocklyCollapsed.blocklyComment.blocklyActiveFocus .blocklyCommentHighlight {
+  stroke: var(--kn-comment-primary);
+  stroke-width: 2px;
+}
+
+.blocklyDiv .blocklyComment .blocklyCommentTopbarBackground {
+  height: 28px;
+  fill: var(--kn-comment-header);
+  rx: var(--kn-comment-radius);
+  ry: var(--kn-comment-radius);
+  transition: fill 0.15s ease;
+}
+
+.blocklyDiv .blocklyCollapsed.blocklyComment .blocklyCommentHighlight,
+.blocklyDiv .blocklyCollapsed.blocklyComment.blocklyActiveFocus .blocklyCommentHighlight {
+  fill: none;
+  stroke: none;
+}
+
+.blocklyDiv .blocklyCollapsed.blocklyComment .blocklyCommentTopbarBackground {
+  fill: var(--kn-comment-surface);
+  stroke: var(--kn-comment-border);
+  stroke-width: 1px;
+}
+
+.blocklyDiv .blocklyCollapsed.blocklyComment:hover .blocklyCommentTopbarBackground {
+  stroke: var(--kn-comment-border-strong);
+}
+
+.blocklyDiv .blocklyCollapsed.blocklyComment.blocklyActiveFocus .blocklyCommentTopbarBackground {
+  stroke: var(--kn-comment-primary);
+  stroke-width: 2px;
+}
+
+.blocklyDiv .blocklyCollapsed.blocklyComment .blocklyCommentPreview.blocklyText {
+  fill: var(--kn-comment-text);
+}
+
+.blocklyDiv .blocklyComment .blocklyCommentTopbar image {
+  opacity: var(--kn-comment-icon-opacity);
+  filter: var(--kn-comment-icon-filter);
+  transition: opacity 0.15s ease;
+}
+
+.blocklyDiv .blocklyComment .blocklyCommentTopbar image:hover {
+  opacity: 1;
+}
+
+.blocklyDiv .blocklyComment .blocklyCommentTopbar image.blocklyActiveFocus {
+  outline-color: var(--kn-comment-primary);
+  opacity: 1;
+}
+
+.blocklyDiv .blocklyComment .blocklyCommentPreview.blocklyText {
+  fill: var(--kn-comment-text-2);
+  font-family: inherit !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em;
+}
+
+.blocklyDiv .blocklyComment .blocklyTextarea {
+  padding: 10px 12px;
+  color: var(--kn-comment-text);
+  caret-color: var(--kn-comment-primary);
+
+  font-family: inherit !important;
+  font-size: 13px !important;
+  line-height: 1.6;
+
+  background-color: transparent;
+  border: 0;
+  border-radius: 0 0 var(--kn-comment-radius) var(--kn-comment-radius);
+}
+
+.blocklyDiv .blocklyComment .blocklyTextarea.blocklyActiveFocus {
+  border-width: 0;
+  border-color: transparent;
+}
+
+.blocklyDiv .blocklyComment .blocklyTextarea::placeholder {
+  color: var(--kn-comment-placeholder);
+  opacity: 1;
+}
+
+.blocklyDiv .blocklyComment .blocklyTextarea::-webkit-scrollbar {
+  width: 6px;
+}
+
+.blocklyDiv .blocklyComment .blocklyTextarea::-webkit-scrollbar-thumb {
+  background: var(--kn-comment-scrollbar);
+  border-radius: 3px;
+}
+
+.blocklyDiv .blocklyComment .blocklyResizeHandle,
+.blocklyDiv .blocklyTextInputBubble .blocklyResizeHandle {
+  opacity: var(--kn-comment-resize-opacity);
+  filter: var(--kn-comment-resize-filter);
+  transition: opacity 0.15s ease;
+}
+
+.blocklyDiv .blocklyComment .blocklyResizeHandle:hover,
+.blocklyDiv .blocklyTextInputBubble .blocklyResizeHandle:hover {
+  opacity: 1;
+}
+
+/* ---------- 积木气泡注释 ---------- */
+
+.blocklyDiv .blocklyTextInputBubble .blocklyEmboss {
+  filter: drop-shadow(var(--kn-comment-shadow));
+}
+
+.blocklyDiv .blocklyTextInputBubble .blocklyEmboss > rect {
+  fill: var(--kn-comment-surface);
+  stroke: var(--kn-comment-border);
+  stroke-width: 1px;
+  rx: var(--kn-comment-radius);
+  ry: var(--kn-comment-radius);
+}
+
+.blocklyDiv .blocklyTextInputBubble .blocklyBubbleTail {
+  fill: var(--kn-comment-surface);
+  stroke: none;
+}
+
+.blocklyDiv .blocklyTextInputBubble .blocklyTextarea {
+  padding: 10px 12px;
+  color: var(--kn-comment-text);
+  caret-color: var(--kn-comment-primary);
+
+  font-family: inherit !important;
+  font-size: 13px !important;
+  line-height: 1.6;
+
+  background-color: transparent;
+  border: 0;
+}
+
+.blocklyDiv .blocklyTextInputBubble .blocklyTextarea::placeholder {
+  color: var(--kn-comment-placeholder);
+  opacity: 1;
+}
+
+.blocklyDiv .blocklyTextInputBubble.blocklyActiveFocus .blocklyEmboss .blocklyDraggable {
+  stroke: var(--kn-comment-primary);
+  stroke-width: 1.5px;
+}
+
+/* ---------- 积木上的注释图标 ---------- */
+
+.blocklyDiv .blocklyCommentIcon .blocklyIconShape {
+  fill: var(--kn-comment-primary);
+  stroke: var(--kn-comment-surface);
+}
+
+.blocklyDiv .blocklyCommentIcon .blocklyIconSymbol {
+  fill: #fff;
+}

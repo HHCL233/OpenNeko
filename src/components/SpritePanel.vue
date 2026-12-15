@@ -2,7 +2,7 @@
   <div class="sprite-panel">
     <div class="sprite-switch">
       <button :class="{ active: tab === 'actors' }" @click="tab = 'actors'">角色</button>
-      <button :class="{ active: tab === 'scenes' }" @click="tab = 'scenes'">背景</button>
+      <button :class="{ active: tab === 'screens' }" @click="tab = 'screens'">屏幕</button>
       <button :class="{ active: tab === 'audios' }" @click="tab = 'audios'">声音</button>
       <button :class="{ active: tab === 'procedures' }" @click="tab = 'procedures'">函数</button>
     </div>
@@ -12,25 +12,20 @@
         v-for="actor in actors"
         :key="actor.id"
         class="sprite-item"
-        :class="{ selected: store.selectedActorId === actor.id }"
+        :class="{ selected: store.selectedActorId === actor.id, 'is-hidden': actor.visible === false }"
         @click="store.selectActor(actor.id)"
       >
         <div class="sprite-thumb">
           <img v-if="thumb(actor.currentStyleId)" :src="thumb(actor.currentStyleId)" alt="" />
           <span v-else class="sprite-placeholder">?</span>
+          <span v-if="actor.visible === false" class="sprite-hidden-badge">
+            <icon-eye-invisible />
+          </span>
         </div>
         <span class="sprite-name">{{ actor.name }}</span>
       </div>
-      <button class="sprite-add" @click="handleAddActor">
-        <span class="sprite-add-thumb"><icon-plus /></span>
-        <span>添加角色</span>
-      </button>
-    </div>
-
-    <div v-show="tab === 'scenes'" class="sprite-list">
       <div
-        v-for="scene in scenes"
-        :key="scene.id"
+        v-if="scene"
         class="sprite-item scene-item"
         :class="{ selected: store.selectedSceneId === scene.id }"
         @click="store.selectScene(scene.id)"
@@ -39,9 +34,35 @@
           <img v-if="thumb(scene.currentStyleId)" :src="thumb(scene.currentStyleId)" alt="" />
           <span v-else class="sprite-placeholder">?</span>
         </div>
-        <span class="sprite-name">{{ scene.name }}</span>
+        <span class="sprite-name">{{ scene.name || '背景' }}</span>
       </div>
+      <button class="sprite-add" @click="handleAddActor">
+        <span class="sprite-add-thumb"><icon-plus /></span>
+        <span>添加角色</span>
+      </button>
     </div>
+
+    <div v-show="tab === 'screens'" class="sprite-list">
+      <div
+        v-for="screen in scenes"
+        :key="screen.id"
+        class="sprite-item screen-item"
+        :class="{ selected: project.scenes.currentSceneId === screen.id }"
+        @click="store.selectScene(screen.id)"
+      >
+        <div class="sprite-thumb scene-thumb">
+          <img v-if="thumb(screen.currentStyleId)" :src="thumb(screen.currentStyleId)" alt="" />
+          <span v-else class="sprite-placeholder">?</span>
+        </div>
+        <span class="sprite-name">{{ screen.screenName }}</span>
+      </div>
+      <button class="sprite-add" @click="handleAddScreen">
+        <span class="sprite-add-thumb"><icon-plus /></span>
+        <span>新建屏幕</span>
+      </button>
+    </div>
+
+
 
     <div v-show="tab === 'audios'" class="sprite-list">
       <div
@@ -78,7 +99,114 @@
     </div>
 
     <div
-      v-if="tab === 'actors' && selectedActor"
+      v-if="tab === 'screens' && scene"
+      :key="'screens-' + scene.id"
+      class="costume-panel screen-manage"
+    >
+      <div class="costume-header screen-manage-header">
+        <a-input
+          v-model="screenNameInput"
+          size="small"
+          class="screen-name-input"
+          :max-length="20"
+          placeholder="请输入屏幕名称"
+          @change="handleRenameScreen"
+        />
+        <a-space :size="2">
+          <a-tooltip content="复制屏幕">
+            <a-button type="text" size="mini" @click="handleDuplicateScreen">
+              <template #icon><icon-copy /></template>
+            </a-button>
+          </a-tooltip>
+          <a-tooltip content="向左移动">
+            <a-button
+              type="text"
+              size="mini"
+              :disabled="screenIndex <= 0"
+              @click="store.moveScreen(screenIndex, screenIndex - 1)"
+            >
+              <template #icon><icon-left /></template>
+            </a-button>
+          </a-tooltip>
+          <a-tooltip content="向右移动">
+            <a-button
+              type="text"
+              size="mini"
+              :disabled="screenIndex >= scenes.length - 1"
+              @click="store.moveScreen(screenIndex, screenIndex + 1)"
+            >
+              <template #icon><icon-right /></template>
+            </a-button>
+          </a-tooltip>
+          <a-popconfirm
+            content="确定删除这个屏幕吗？"
+            :disabled="scenes.length <= 1"
+            @ok="handleDeleteScreen"
+          >
+            <a-button
+              type="text"
+              size="mini"
+              status="danger"
+              :disabled="scenes.length <= 1"
+            >
+              <template #icon><icon-delete /></template>
+            </a-button>
+          </a-popconfirm>
+        </a-space>
+      </div>
+      <div class="screen-meta">
+        屏幕 {{ screenIndex + 1 }} / {{ scenes.length }} · 角色 {{ scene.actorIds.length }} ·
+        名称最多 20 个字
+      </div>
+    </div>
+    <div
+      v-else-if="tab === 'actors' && selectedScene"
+      :key="'scene-' + selectedScene.id"
+      class="actor-props"
+    >
+      <div class="props-head">
+        <div class="props-thumb">
+          <img
+            v-if="thumb(selectedScene.currentStyleId)"
+            :src="thumb(selectedScene.currentStyleId)"
+            alt=""
+          />
+          <span v-else class="sprite-placeholder">?</span>
+        </div>
+        <div class="props-main">
+          <div class="props-name-row">
+            <a-input
+              v-model="sceneName"
+              size="small"
+              class="props-name"
+              @change="handleRenameScene"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div class="props-section">
+        <a-scrollbar style="overflow: auto; max-height: 124px">
+          <div class="costume-list">
+            <div
+              v-for="styleId in selectedScene.styles"
+              :key="styleId"
+              class="costume-item"
+              :class="{ selected: selectedScene.currentStyleId === styleId }"
+              @click="handleSelectSceneStyle(styleId)"
+            >
+              <img v-if="thumb(styleId)" :src="thumb(styleId)" alt="" />
+              <span v-else class="sprite-placeholder">?</span>
+            </div>
+            <button class="costume-add" title="添加背景图片" @click="handleAddSceneStyle">
+              <icon-plus />
+            </button>
+          </div>
+        </a-scrollbar>
+      </div>
+    </div>
+    <div
+      v-else-if="tab === 'actors' && selectedActor"
       :key="'actor-' + selectedActor.id"
       class="actor-props"
     >
@@ -95,6 +223,14 @@
               class="props-name"
               @change="handleRenameActor"
             />
+            <a-tooltip :content="selectedActor.visible === false ? '显示角色' : '隐藏角色'">
+              <a-button class="props-toggle" type="text" size="small" @click="handleToggleActorVisible">
+                <template #icon>
+                  <icon-eye-invisible v-if="selectedActor.visible === false" />
+                  <icon-eye v-else />
+                </template>
+              </a-button>
+            </a-tooltip>
             <a-popconfirm content="确定删除这个角色吗？" @ok="handleDeleteActor">
               <a-button class="props-delete" type="text" size="small" status="danger">
                 <template #icon><icon-delete /></template>
@@ -107,7 +243,7 @@
               class="props-size-slider"
               :model-value="actorScale"
               :min="1"
-              :max="400"
+              :max="Math.max(400, Math.ceil(actorScale))"
               :show-tooltip="false"
               @change="handleActorScale"
             />
@@ -117,10 +253,46 @@
       </div>
 
       <div class="props-section">
-        <div class="props-section-head">
-          <span class="props-section-title">造型</span>
-          <span class="props-section-count">{{ selectedActor.styles.length }}</span>
+        <div class="props-transform">
+          <div class="props-field">
+            <span class="props-field-label">X</span>
+            <a-input-number
+              class="props-field-input"
+              size="small"
+              :precision="1"
+              :model-value="actorPos.x"
+              hide-button
+              @change="(value) => handleActorTransform('x', value)"
+            />
+          </div>
+          <div class="props-field">
+            <span class="props-field-label">Y</span>
+            <a-input-number
+              class="props-field-input"
+              size="small"
+              :precision="1"
+              :model-value="actorPos.y"
+              hide-button
+              @change="(value) => handleActorTransform('y', value)"
+            />
+          </div>
+          <div class="props-field">
+            <span class="props-field-label">旋转</span>
+            <a-input-number
+              class="props-field-input"
+              size="small"
+              :precision="1"
+              :model-value="actorPos.rotation"
+              hide-button
+              @change="(value) => handleActorTransform('rotation', value)"
+            >
+              <template #suffix>°</template>
+            </a-input-number>
+          </div>
         </div>
+      </div>
+
+      <div class="props-section">
         <a-scrollbar style="overflow: auto; max-height: 124px">
           <div class="costume-list">
             <div
@@ -139,36 +311,6 @@
           </div>
         </a-scrollbar>
       </div>
-    </div>
-    <div
-      v-else-if="tab === 'scenes' && selectedScene"
-      :key="'scene-' + selectedScene.id"
-      class="costume-panel"
-    >
-      <div class="costume-header">
-        <span class="scene-label">背景：{{ selectedScene.name }}</span>
-        <a-space>
-          <a-tooltip content="添加背景图片">
-            <a-button type="text" size="mini" @click="handleAddSceneStyle">
-              <template #icon><icon-plus /></template>
-            </a-button>
-          </a-tooltip>
-        </a-space>
-      </div>
-      <a-scrollbar style="overflow: auto; max-height: 120px">
-        <div class="costume-list">
-          <div
-            v-for="styleId in selectedScene.styles"
-            :key="styleId"
-            class="costume-item"
-            :class="{ selected: selectedScene.currentStyleId === styleId }"
-            @click="handleSelectSceneStyle(styleId)"
-          >
-            <img v-if="thumb(styleId)" :src="thumb(styleId)" alt="" />
-            <span v-else class="sprite-placeholder">?</span>
-          </div>
-        </div>
-      </a-scrollbar>
     </div>
     <div
       v-else-if="tab === 'procedures' && selectedProcedure"
@@ -212,7 +354,17 @@
 </template>
 
 <script setup>
-import { IconDelete, IconPlayArrow, IconPlus } from '@arco-design/web-vue/es/icon'
+import { Message } from '@arco-design/web-vue'
+import {
+  IconCopy,
+  IconDelete,
+  IconEye,
+  IconEyeInvisible,
+  IconLeft,
+  IconPlayArrow,
+  IconPlus,
+  IconRight,
+} from '@arco-design/web-vue/es/icon'
 import * as Blockly from 'blockly'
 import { computed, ref, watch } from 'vue'
 
@@ -222,6 +374,8 @@ import { useStore } from '../store/store'
 const store = useStore()
 const tab = ref('actors')
 const actorName = ref('')
+const sceneName = ref('')
+const screenNameInput = ref('')
 
 const project = computed(() => store.project)
 const scene = computed(() => project.value.scenes.scenesDict[project.value.scenes.currentSceneId])
@@ -250,6 +404,9 @@ const selectedProcedure = computed(() =>
     ? project.value.procedures.proceduresDict[store.selectedProcedureId]
     : null
 )
+const screenIndex = computed(() =>
+  scene.value ? project.value.scenes.sortList.indexOf(scene.value.id) : -1
+)
 const audioList = computed(() => {
   const audios = project.value.audios || {}
   const dict = audios.audiosDict || {}
@@ -263,6 +420,15 @@ const selectedAudio = computed(() => {
 const actorScale = computed(() =>
   selectedActor.value ? Math.round(selectedActor.value.scale || 100) : 100
 )
+const actorPos = computed(() => {
+  const actor = selectedActor.value
+  const position = (actor && actor.position) || { x: 0, y: 0 }
+  return {
+    x: Number.isFinite(Number(position.x)) ? Number(position.x) : 0,
+    y: Number.isFinite(Number(position.y)) ? Number(position.y) : 0,
+    rotation: actor && Number.isFinite(Number(actor.rotation)) ? Number(actor.rotation) : 0,
+  }
+})
 const procedureParamText = computed(() => {
   const params = (selectedProcedure.value && selectedProcedure.value.params) || []
   const names = params
@@ -280,9 +446,58 @@ watch(
   { immediate: true }
 )
 
+watch(
+  selectedScene,
+  (s) => {
+    sceneName.value = s ? s.name || '' : ''
+  },
+  { immediate: true }
+)
+
 function thumb(styleId) {
   const style = project.value.styles.stylesDict[styleId]
   return style ? style.url : ''
+}
+
+watch(
+  scene,
+  (s) => {
+    screenNameInput.value = s ? s.screenName || '' : ''
+  },
+  { immediate: true }
+)
+
+function handleAddScreen() {
+  if (store.running) {
+    Message.warning('运行中无法新建屏幕')
+    return
+  }
+  store.addScreen()
+}
+
+function handleDuplicateScreen() {
+  if (!scene.value) return
+  if (store.running) {
+    Message.warning('运行中无法复制屏幕')
+    return
+  }
+  const copy = store.duplicateScreen(scene.value.id)
+  if (copy) Message.success(`已复制为「${copy.screenName}」`)
+}
+
+function handleDeleteScreen() {
+  if (!scene.value) return
+  const ok = store.deleteScreen(scene.value.id)
+  if (!ok) Message.warning('至少需要保留一个屏幕')
+}
+
+function handleRenameScreen(value) {
+  if (!scene.value) return
+  const result = store.renameCurrentScreen(scene.value.id, value)
+  if (!result.ok) {
+    Message.warning(result.error)
+    screenNameInput.value = scene.value.screenName || ''
+  }
 }
 
 function handleAddActor() {
@@ -312,6 +527,13 @@ function handleRenameActor(value) {
   }
 }
 
+function handleRenameScene(value) {
+  if (selectedScene.value) {
+    selectedScene.value.name = value || '背景'
+    store.refreshTargets()
+  }
+}
+
 function handleDeleteActor() {
   if (!store.selectedActorId) return
   const id = store.selectedActorId
@@ -320,6 +542,12 @@ function handleDeleteActor() {
   if (next) store.selectActor(next)
   else store.selectScene(scene.value.id)
   store.refreshTargets()
+}
+
+function handleToggleActorVisible() {
+  if (!selectedActor.value) return
+  selectedActor.value.visible = selectedActor.value.visible === false
+  store.touchStage()
 }
 
 function handleDeleteProcedure() {
@@ -341,8 +569,22 @@ function handleSelectSceneStyle(styleId) {
 
 function handleActorScale(value) {
   if (!selectedActor.value) return
-  const scale = Math.min(400, Math.max(1, Number(value) || 100))
+  const scale = Math.max(1, Number(value) || 100)
   selectedActor.value.scale = scale
+  store.touchStage()
+}
+
+function handleActorTransform(key, value) {
+  const actor = selectedActor.value
+  if (!actor) return
+  const num = Number(value)
+  if (!Number.isFinite(num)) return
+  if (key === 'rotation') {
+    actor.rotation = num
+  } else {
+    actor.position = actor.position || { x: 0, y: 0 }
+    actor.position[key] = num
+  }
   store.touchStage()
 }
 
@@ -548,6 +790,8 @@ function handleAddSceneStyle() {
 }
 
 .sprite-thumb {
+  position: relative;
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -563,6 +807,30 @@ function handleAddSceneStyle() {
     max-height: 40px;
     object-fit: contain;
   }
+}
+
+.sprite-item.is-hidden .sprite-thumb img {
+  opacity: 0.35;
+}
+
+.sprite-hidden-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 16px;
+  height: 16px;
+
+  font-size: 10px;
+  color: var(--color-text-3);
+
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border-2);
+  border-radius: 50%;
 }
 
 .scene-thumb img {
@@ -648,8 +916,12 @@ function handleAddSceneStyle() {
 }
 
 .actor-props {
-  padding-top: 8px;
-  border-top: 1px solid var(--color-border-2);
+  margin-top: 8px;
+  padding: 10px;
+
+  background: var(--color-fill-1);
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
 
   animation: sprite-panel-in 220ms ease both;
 }
@@ -658,8 +930,6 @@ function handleAddSceneStyle() {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-
-  padding: 2px 2px 10px;
 }
 
 .props-thumb {
@@ -668,15 +938,16 @@ function handleAddSceneStyle() {
   align-items: center;
   justify-content: center;
 
-  width: 56px;
-  height: 56px;
+  width: 52px;
+  height: 52px;
 
-  background: var(--color-fill-2);
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border-2);
   border-radius: 10px;
 
   img {
-    max-width: 50px;
-    max-height: 50px;
+    max-width: 44px;
+    max-height: 44px;
     object-fit: contain;
   }
 }
@@ -692,15 +963,20 @@ function handleAddSceneStyle() {
 
 .props-name-row {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   align-items: center;
 }
 
 .props-name {
   flex: 1;
   min-width: 0;
+
+  .arco-input {
+    font-weight: 500;
+  }
 }
 
+.props-toggle,
 .props-delete {
   flex: none;
 }
@@ -715,7 +991,7 @@ function handleAddSceneStyle() {
   flex: none;
 
   font-size: 12px;
-  color: var(--color-text-2);
+  color: var(--color-text-3);
 }
 
 .props-size-slider {
@@ -728,7 +1004,7 @@ function handleAddSceneStyle() {
   flex: none;
 
   box-sizing: border-box;
-  min-width: 46px;
+  min-width: 44px;
   padding: 1px 6px;
 
   font-size: 12px;
@@ -736,32 +1012,62 @@ function handleAddSceneStyle() {
   color: var(--color-text-2);
   text-align: center;
 
-  background: var(--color-fill-2);
+  background: var(--color-bg-2);
   border-radius: 6px;
 }
 
 .props-section {
-  padding: 8px 2px 0;
+  padding-top: 10px;
+  margin-top: 10px;
   border-top: 1px dashed var(--color-border-2);
 }
 
-.props-section-head {
+.props-transform {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.props-field {
   display: flex;
-  gap: 6px;
-  align-items: baseline;
+  flex-direction: column;
+  gap: 4px;
 
-  margin-bottom: 6px;
+  min-width: 0;
 }
 
-.props-section-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-1);
-}
+.props-field-label {
+  padding-left: 2px;
 
-.props-section-count {
   font-size: 11px;
+  line-height: 1;
   color: var(--color-text-3);
+}
+
+.props-transform .props-field-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding-right: 6px;
+  padding-left: 6px;
+
+  font-size: 12px;
+
+  .arco-input {
+    padding-right: 0;
+    padding-left: 0;
+
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .arco-input-suffix {
+    padding-left: 2px;
+
+    font-size: 11px;
+    color: var(--color-text-3);
+  }
 }
 
 .costume-header {
@@ -770,11 +1076,27 @@ function handleAddSceneStyle() {
   justify-content: space-between;
 
   margin-bottom: 6px;
+}
 
-  .scene-label {
-    font-size: 12px;
-    color: var(--color-text-2);
-  }
+.screen-manage-header {
+  gap: 6px;
+}
+
+.screen-name-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 140px;
+}
+
+.screen-meta {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.scene-label {
+  font-size: 12px;
+  color: var(--color-text-2);
 }
 
 .costume-list {
@@ -818,6 +1140,7 @@ function handleAddSceneStyle() {
 .costume-item {
   cursor: pointer;
 
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -825,8 +1148,8 @@ function handleAddSceneStyle() {
   width: 46px;
   height: 46px;
 
-  background: var(--color-fill-2);
-  border: 2px solid transparent;
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border-2);
   border-radius: 8px;
 
   transition:
@@ -835,17 +1158,19 @@ function handleAddSceneStyle() {
     transform 150ms ease;
 
   &:hover {
+    border-color: rgb(var(--primary-3));
     box-shadow: 0 4px 10px rgb(15 23 42 / 8%);
     transform: translateY(-1px);
   }
 
   &.selected {
     border-color: rgb(var(--primary-5));
+    box-shadow: 0 0 0 2px rgba(var(--primary-1));
   }
 
   img {
-    max-width: 40px;
-    max-height: 40px;
+    max-width: 38px;
+    max-height: 38px;
     object-fit: contain;
   }
 }

@@ -10,7 +10,18 @@ import {
   syncProcedures,
 } from '../kitten/blocks/procedures'
 import { ensureProcedure, setBlockContext, setCurrentTarget, uniqueProcedureName } from '../kitten/context'
-import { createProject, getScene, getTargetData, normalizeProject, STAGE_SIZES } from '../kitten/model'
+import {
+  copyScene,
+  createProject,
+  createScene,
+  getScene,
+  getTargetData,
+  normalizeProject,
+  removeScene,
+  renameScreen,
+  reorderScreens,
+  STAGE_SIZES,
+} from '../kitten/model'
 import { nekoToWorkspace, workspaceToNeko } from '../kitten/serialize'
 import { uid } from '../kitten/util'
 
@@ -120,6 +131,74 @@ export const useStore = defineStore('main', () => {
     setCurrentTarget(currentTarget.value)
     loadWorkspace()
     touchStage()
+  }
+
+  /* ------------------------------ 屏幕管理 ------------------------------ */
+
+  /** 新建屏幕（KittenN 中每个屏幕就是一个 scene）。 */
+  function addScreen() {
+    if (running.value) return null
+    saveCurrentWorkspace()
+    const scene = createScene(project.value, '屏幕')
+    selectScene(scene.id)
+    touchToolkit()
+    return scene
+  }
+
+  function duplicateScreen(sceneId = project.value.scenes.currentSceneId) {
+    if (running.value) return null
+    saveCurrentWorkspace()
+    const scene = copyScene(project.value, sceneId)
+    if (!scene) return null
+    selectScene(scene.id)
+    touchToolkit()
+    return scene
+  }
+
+  function deleteScreen(sceneId = project.value.scenes.currentSceneId) {
+    if (running.value) return false
+    saveCurrentWorkspace()
+    const wasCurrent = project.value.scenes.currentSceneId === sceneId
+    const target = currentTarget.value
+    const affectsTarget =
+      (target.type === 'scene' && target.id === sceneId) ||
+      (target.type === 'actor' &&
+        project.value.scenes.scenesDict[sceneId]?.actorIds?.includes(target.id))
+    const nextSceneId = removeScene(project.value, sceneId)
+    if (!nextSceneId) return false
+    if (wasCurrent || affectsTarget) {
+      selectScene(project.value.scenes.currentSceneId)
+    } else {
+      if (workspaceSvg.value) loadWorkspace()
+      touchStage()
+      touchToolkit()
+    }
+    return true
+  }
+
+  function moveScreen(fromIndex, toIndex) {
+    if (running.value) return false
+    const ok = reorderScreens(project.value, fromIndex, toIndex)
+    if (ok) {
+      saveCurrentWorkspace()
+      if (workspaceSvg.value) loadWorkspace()
+      touchStage()
+      touchToolkit()
+    }
+    return ok
+  }
+
+  function renameCurrentScreen(sceneId, name) {
+    if (running.value) return { ok: false, error: '运行中无法重命名屏幕' }
+    const result = renameScreen(project.value, sceneId, name)
+    if (!result.ok) return result
+    if (!running.value && workspaceSvg.value) {
+      saveCurrentWorkspace()
+      loadWorkspace()
+    }
+    touchStage()
+    touchToolkit()
+    return result
   }
 
   function selectProcedure(procId) {
@@ -289,9 +368,18 @@ export const useStore = defineStore('main', () => {
 
   function stopRun() {
     if (!running.value) return
+    const activeSceneId = runtimeApi.value?.currentSceneId
     running.value = false
     if (runtimeApi.value) runtimeApi.value.stop()
-    touchStage()
+    if (
+      activeSceneId &&
+      project.value.scenes.scenesDict[activeSceneId] &&
+      project.value.scenes.currentSceneId !== activeSceneId
+    ) {
+      selectScene(activeSceneId)
+    } else {
+      touchStage()
+    }
   }
 
   function toggleRun() {
@@ -348,6 +436,11 @@ export const useStore = defineStore('main', () => {
     selectActor,
     selectScene,
     selectProcedure,
+    addScreen,
+    duplicateScreen,
+    deleteScreen,
+    moveScreen,
+    renameCurrentScreen,
     selectTarget,
     createProcedure,
     deleteProcedure,

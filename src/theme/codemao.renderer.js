@@ -411,7 +411,9 @@ class CustomRenderInfo extends Blockly.zelos.RenderInfo {
         (element) => Types.isField(element) && element.field.isVisible()
       )
       const width = previewParameter
-        ? previewFieldWidth(measureFieldText(field.field))
+        ? this.layout.shadowDropdown
+          ? Math.max(previewFieldWidth(measureFieldText(field.field)), field.width)
+          : previewFieldWidth(measureFieldText(field.field))
         : reporterWidth(field.width)
       const difference = this.width - width
       if (difference || previewParameter)

@@ -23,7 +23,8 @@
         @pointerdown="handlePointerDown"
         @pointermove="handlePointerMove"
         @pointerup="handlePointerUp"
-        @pointerleave="handlePointerUp"
+        @pointercancel="handlePointerUp"
+        @pointerleave="handlePointerLeave"
       ></canvas>
     </div>
     <div class="stage-footer">
@@ -61,12 +62,20 @@ function loadImage(url) {
   return img
 }
 
+const engineTick = ref(0)
+
 const sceneName = computed(() => {
-  const scene = store.project.scenes.scenesDict[store.project.scenes.currentSceneId]
-  return scene ? scene.name || '舞台' : '舞台'
+  engineTick.value
+  const p = store.project
+  const sceneId =
+    store.running && engine.currentSceneId ? engine.currentSceneId : p.scenes.currentSceneId
+  const scene = p.scenes.scenesDict[sceneId]
+  return scene ? scene.screenName || scene.name || '屏幕' : '舞台'
 })
 
-const currentScene = computed(() => store.project.scenes.scenesDict[store.project.scenes.currentSceneId])
+const currentScene = computed(
+  () => store.project.scenes.scenesDict[store.project.scenes.currentSceneId]
+)
 
 const isLandscape = computed(() => store.stageOrientation === 'landscape')
 const orientationLabel = computed(() => (isLandscape.value ? '横屏' : '竖屏'))
@@ -85,7 +94,7 @@ function resize() {
   const scale = Math.min(availW / stageW, availH / stageH)
   display.value = {
     width: Math.max(80, Math.floor(stageW * scale)),
-    height: Math.max(80, Math.floor(stageH * scale)),
+    height: Math.max(80, Math.floor(stageH * scale))
   }
   dpr.value = window.devicePixelRatio || 1
   render()
@@ -95,18 +104,25 @@ function stageToScreen(x, y) {
   const { width, height } = display.value
   return {
     x: width / 2 + (x / project.value.stageSize.width) * width,
-    y: height / 2 - (y / project.value.stageSize.height) * height,
+    y: height / 2 - (y / project.value.stageSize.height) * height
   }
 }
 
-function screenToStage(clientX, clientY) {
+function displayPointFromEvent(event) {
   const canvas = canvasRef.value
   const rect = canvas.getBoundingClientRect()
-  const px = ((clientX - rect.left) / rect.width) * display.value.width
-  const py = ((clientY - rect.top) / rect.height) * display.value.height
   return {
-    x: ((px - display.value.width / 2) / display.value.width) * project.value.stageSize.width,
-    y: ((display.value.height / 2 - py) / display.value.height) * project.value.stageSize.height,
+    x: ((event.clientX - rect.left) / rect.width) * display.value.width,
+    y: ((event.clientY - rect.top) / rect.height) * display.value.height
+  }
+}
+
+function displayToStage(point) {
+  return {
+    x: ((point.x - display.value.width / 2) / display.value.width) *
+      project.value.stageSize.width,
+    y: ((display.value.height / 2 - point.y) / display.value.height) *
+      project.value.stageSize.height
   }
 }
 
@@ -134,13 +150,65 @@ function actorState(id) {
     styleId: data.currentStyleId,
     effects: {},
     opacity: 1,
-    bubble: null,
+    bubble: null
   }
 }
 
 function actorIds() {
   if (store.running) return engine.actorOrder
   return currentScene.value ? currentScene.value.actorIds : []
+}
+
+const HANDLE_SIZE = 8
+const ROTATE_HANDLE_OFFSET = 24
+
+function actorBox(state, sxScale) {
+  const style = project.value.styles.stylesDict[state.styleId]
+  const img = style ? loadImage(style.url) : null
+  const scale = ((state.scale === undefined ? 100 : state.scale) / 100) * sxScale
+  if (img && img.naturalWidth) {
+    return { img, width: img.naturalWidth * scale, height: img.naturalHeight * scale }
+  }
+  const size = 68 * scale
+  return { img: null, width: size, height: size }
+}
+
+function sxScale() {
+  return display.value.width / project.value.stageSize.width
+}
+
+function selectionControlState() {
+  const id = store.selectedActorId
+  if (store.running || !id || !actorIds().includes(id)) return null
+  const data = project.value.actors.actorsDict[id]
+  if (!data || data.locked) return null
+  const state = actorState(id)
+  return state && state.visible ? state : null
+}
+
+function selectionHandleAt(state, point) {
+  const box = actorBox(state, sxScale())
+  const center = stageToScreen(state.x, state.y)
+  const rad = ((state.rotation || 0) * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const toDisplay = (lx, ly) => ({
+    x: center.x + lx * cos - ly * sin,
+    y: center.y + lx * sin + ly * cos
+  })
+  const corners = [
+    [-box.width / 2, -box.height / 2],
+    [box.width / 2, -box.height / 2],
+    [box.width / 2, box.height / 2],
+    [-box.width / 2, box.height / 2]
+  ]
+  for (const [lx, ly] of corners) {
+    const p = toDisplay(lx, ly)
+    if (Math.hypot(point.x - p.x, point.y - p.y) <= 10) return 'scale'
+  }
+  const rotate = toDisplay(0, -box.height / 2 - ROTATE_HANDLE_OFFSET)
+  if (Math.hypot(point.x - rotate.x, point.y - rotate.y) <= 12) return 'rotate'
+  return null
 }
 
 function drawImageCover(ctx, img, w, h) {
@@ -170,11 +238,13 @@ function bubble(ctx, state, sx, sy, scale) {
   })
   if (line) lines.push(line)
   const lineHeight = 18
-  const w = Math.min(maxWidth, Math.max(...lines.map((l) => ctx.measureText(l).width))) + padding * 2
+  const w =
+    Math.min(maxWidth, Math.max(...lines.map((l) => ctx.measureText(l).width))) + padding * 2
   const h = lines.length * lineHeight + padding * 1.4
   let bx = sx - w / 2
   let by = sy - 40 * scale - h
-  ctx.fillStyle = state.bubble.type === 'think' ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.98)'
+  ctx.fillStyle =
+    state.bubble.type === 'think' ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.98)'
   ctx.strokeStyle = 'rgba(0,0,0,0.12)'
   ctx.lineWidth = 1
   const r = 10
@@ -195,6 +265,216 @@ function bubble(ctx, state, sx, sy, scale) {
   ctx.restore()
 }
 
+function drawBackdrop(ctx, styleId, width, height) {
+  let drewBackdrop = false
+  if (styleId) {
+    const style = project.value.styles.stylesDict[styleId]
+    if (style) {
+      const img = loadImage(style.url)
+      if (img && img.naturalWidth) {
+        drawImageCover(ctx, img, width, height)
+        drewBackdrop = true
+      }
+    }
+  }
+  if (!drewBackdrop) {
+    ctx.fillStyle = '#f5f7fb'
+    ctx.fillRect(0, 0, width, height)
+  }
+}
+
+function drawPenStrokes(ctx, strokes, sxScale) {
+  if (!strokes || !strokes.length) return
+  ctx.save()
+  ctx.lineCap = 'round'
+  strokes.forEach((s) => {
+    const p1 = stageToScreen(s.x1, s.y1)
+    const p2 = stageToScreen(s.x2, s.y2)
+    ctx.strokeStyle = s.color
+    ctx.lineWidth = Math.max(1, s.size * sxScale)
+    ctx.beginPath()
+    ctx.moveTo(p1.x, p1.y)
+    ctx.lineTo(p2.x, p2.y)
+    ctx.stroke()
+  })
+  ctx.restore()
+}
+
+function drawActorStates(ctx, states, sxScale, interactive) {
+  states.forEach((state) => {
+    if (!state || state.id === undefined || !state.visible) return
+    const effects = state.effects || {}
+    const { img, width: boxW, height: boxH } = actorBox(state, sxScale)
+    const p = stageToScreen(state.x, state.y)
+    const scale = ((state.scale === undefined ? 100 : state.scale) / 100) * sxScale
+    ctx.save()
+    ctx.translate(p.x, p.y)
+    ctx.rotate(((state.rotation || 0) * Math.PI) / 180)
+    const prevAlpha = ctx.globalAlpha
+    const actorAlpha =
+      state.opacity === undefined ? 1 - (effects[1] || 0) / 100 : state.opacity
+    ctx.globalAlpha = prevAlpha * actorAlpha
+    ctx.filter = filterFor(effects)
+    if (img) {
+      ctx.drawImage(img, -boxW / 2, -boxH / 2, boxW, boxH)
+    } else {
+      ctx.fillStyle = '#8ea2ff'
+      ctx.beginPath()
+      ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 12)
+      ctx.fill()
+      ctx.filter = 'none'
+      ctx.fillStyle = '#fff'
+      ctx.font = `${Math.max(10, 12 * scale)}px sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(state.name || '角色', 0, 0)
+    }
+    ctx.restore()
+
+    const actorData = project.value.actors.actorsDict[state.id]
+    if (
+      !store.running &&
+      interactive &&
+      store.selectedActorId === state.id &&
+      actorData &&
+      !actorData.locked
+    ) {
+      ctx.save()
+      ctx.translate(p.x, p.y)
+      ctx.rotate(((state.rotation || 0) * Math.PI) / 180)
+      ctx.strokeStyle = '#4062f6'
+      ctx.lineWidth = 2
+      ctx.setLineDash([5, 4])
+      ctx.strokeRect(-boxW / 2, -boxH / 2, boxW, boxH)
+      ctx.setLineDash([])
+      ctx.fillStyle = '#fff'
+      ctx.lineWidth = 1.5
+      const hs = HANDLE_SIZE / 2
+      const corners = [
+        [-boxW / 2, -boxH / 2],
+        [boxW / 2, -boxH / 2],
+        [boxW / 2, boxH / 2],
+        [-boxW / 2, boxH / 2]
+      ]
+      corners.forEach(([cx, cy]) => {
+        ctx.beginPath()
+        ctx.rect(cx - hs, cy - hs, HANDLE_SIZE, HANDLE_SIZE)
+        ctx.fill()
+        ctx.stroke()
+      })
+      const rotateY = -boxH / 2 - ROTATE_HANDLE_OFFSET
+      ctx.beginPath()
+      ctx.moveTo(0, -boxH / 2)
+      ctx.lineTo(0, rotateY)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(0, rotateY, 5, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      ctx.restore()
+    }
+
+    if (state.bubble && state.bubble.text) {
+      bubble(ctx, state, p.x, p.y, scale)
+    }
+  })
+}
+
+function easeOutQuad(t) {
+  return 1 - (1 - t) * (1 - t)
+}
+
+function easeOutBounce(t) {
+  const n1 = 7.5625
+  const d1 = 2.75
+  if (t < 1 / d1) return n1 * t * t
+  if (t < 2 / d1) return n1 * (t -= 1.5 / d1) * t + 0.75
+  if (t < 2.5 / d1) return n1 * (t -= 2.25 / d1) * t + 0.9375
+  return n1 * (t -= 2.625 / d1) * t + 0.984375
+}
+
+function renderTransition(ctx, width, height, tr, t, sxScale) {
+  const fromScene = project.value.scenes.scenesDict[tr.fromSceneId]
+  const toScene =
+    project.value.scenes.scenesDict[tr.toSceneId] ||
+    project.value.scenes.scenesDict[engine.currentSceneId]
+  const fromStates = tr.fromActors || []
+  const toStates = engine.actorOrder.map((id) => engine.actors[id]).filter(Boolean)
+
+  const drawScene = (scene, states, pen, styleId, opts) => {
+    ctx.save()
+    ctx.translate(opts.x || 0, opts.y || 0)
+    if (opts.scale && opts.scale !== 1) {
+      ctx.translate(width / 2, height / 2)
+      ctx.scale(opts.scale, opts.scale)
+      ctx.translate(-width / 2, -height / 2)
+    }
+    ctx.globalAlpha = opts.alpha === undefined ? 1 : opts.alpha
+    drawBackdrop(ctx, styleId, width, height)
+    drawPenStrokes(ctx, pen, sxScale)
+    drawActorStates(ctx, states, sxScale, false)
+    ctx.restore()
+  }
+
+  const dirs = {
+    up: { x: 0, y: -1 },
+    down: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 }
+  }
+  const v = dirs[tr.direction] || dirs.left
+  const dx = width * v.x
+  const dy = height * v.y
+
+  ctx.fillStyle = '#f5f7fb'
+  ctx.fillRect(0, 0, width, height)
+
+  if (tr.type === 'slide') {
+    const out = easeOutQuad(Math.min(1, t * 2))
+    const inn = easeOutQuad(Math.max(0, (t - 0.5) * 2))
+    drawScene(fromScene, fromStates, tr.fromPen, tr.fromBg ?? fromScene?.currentStyleId, {
+      x: dx * out,
+      y: dy * out
+    })
+    drawScene(toScene, toStates, engine.penStrokes, toScene?.currentStyleId, {
+      x: -dx * (1 - inn),
+      y: -dy * (1 - inn)
+    })
+  } else if (tr.type === 'bounce') {
+    const p = easeOutBounce(t)
+    drawScene(fromScene, fromStates, tr.fromPen, tr.fromBg ?? fromScene?.currentStyleId, {})
+    drawScene(toScene, toStates, engine.penStrokes, toScene?.currentStyleId, {
+      x: -dx * (1 - p),
+      y: -dy * (1 - p)
+    })
+  } else if (tr.type === 'fade_in_out') {
+    if (t < 0.5) {
+      drawScene(fromScene, fromStates, tr.fromPen, tr.fromBg ?? fromScene?.currentStyleId, {
+        alpha: 1 - t * 2
+      })
+    } else {
+      drawScene(toScene, toStates, engine.penStrokes, toScene?.currentStyleId, {
+        alpha: (t - 0.5) * 2
+      })
+    }
+  } else if (tr.type === 'distort') {
+    const wobble = Math.sin(t * Math.PI) * width * 0.05
+    drawScene(fromScene, fromStates, tr.fromPen, tr.fromBg ?? fromScene?.currentStyleId, {
+      alpha: 1 - t * 0.7,
+      x: wobble * 0.4,
+      y: -wobble * 0.2
+    })
+    drawScene(toScene, toStates, engine.penStrokes, toScene?.currentStyleId, {
+      alpha: t,
+      x: wobble,
+      y: wobble * 0.4,
+      scale: 1 + Math.sin(t * Math.PI) * 0.08
+    })
+  } else {
+    drawScene(toScene, toStates, engine.penStrokes, toScene?.currentStyleId, {})
+  }
+}
+
 function render() {
   const canvas = canvasRef.value
   if (!canvas) return
@@ -210,95 +490,26 @@ function render() {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
   ctx.clearRect(0, 0, width, height)
 
-  // 背景
-  const scene = currentScene.value
   const stageW = project.value.stageSize.width
   const sxScale = width / stageW
 
-  let drewBackdrop = false
-  if (scene && scene.currentStyleId) {
-    const style = project.value.styles.stylesDict[scene.currentStyleId]
-    if (style) {
-      const img = loadImage(style.url)
-      if (img && img.naturalWidth) {
-        drawImageCover(ctx, img, width, height)
-        drewBackdrop = true
-      }
-    }
-  }
-  if (!drewBackdrop) {
-    ctx.fillStyle = '#f5f7fb'
-    ctx.fillRect(0, 0, width, height)
+  // 切屏转场
+  if (store.running && engine.transition) {
+    renderTransition(ctx, width, height, engine.transition, engine.transitionProgress(), sxScale)
+    return
   }
 
-  // 画笔
-  ctx.save()
-  ctx.lineCap = 'round'
-  ;(store.running ? engine.penStrokes : []).forEach((s) => {
-    const p1 = stageToScreen(s.x1, s.y1)
-    const p2 = stageToScreen(s.x2, s.y2)
-    ctx.strokeStyle = s.color
-    ctx.lineWidth = Math.max(1, s.size * sxScale)
-    ctx.beginPath()
-    ctx.moveTo(p1.x, p1.y)
-    ctx.lineTo(p2.x, p2.y)
-    ctx.stroke()
-  })
-  ctx.restore()
+  const activeSceneId =
+    store.running && engine.currentSceneId ? engine.currentSceneId : project.value.scenes.currentSceneId
+  const scene = project.value.scenes.scenesDict[activeSceneId]
 
-  // 角色
-  const ids = actorIds()
-  ids.forEach((id) => {
-    const state = actorState(id)
-    if (!state || !state.visible) return
-    const style = project.value.styles.stylesDict[state.styleId]
-    const img = style ? loadImage(style.url) : null
-    const p = stageToScreen(state.x, state.y)
-    const scale = (state.scale / 100) * sxScale
-    ctx.save()
-    ctx.translate(p.x, p.y)
-    ctx.rotate(((state.rotation || 0) * Math.PI) / 180)
-    ctx.globalAlpha = state.opacity === undefined ? 1 - (state.effects[1] || 0) / 100 : state.opacity
-    ctx.filter = filterFor(state.effects)
-    if (img && img.naturalWidth) {
-      const dw = img.naturalWidth * scale
-      const dh = img.naturalHeight * scale
-      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh)
-    } else {
-      const size = 68 * scale
-      ctx.fillStyle = '#8ea2ff'
-      ctx.beginPath()
-      ctx.roundRect(-size / 2, -size / 2, size, size, 12)
-      ctx.fill()
-      ctx.filter = 'none'
-      ctx.fillStyle = '#fff'
-      ctx.font = `${Math.max(10, 12 * scale)}px sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(state.name || '角色', 0, 0)
-    }
-    ctx.restore()
+  drawBackdrop(ctx, scene?.currentStyleId, width, height)
+  drawPenStrokes(ctx, store.running ? engine.penStrokes : [], sxScale)
 
-    if (!store.running && store.selectedActorId === id) {
-      const borderW = Math.max(36, 60 * scale)
-      const borderH = Math.max(36, 60 * scale)
-      ctx.save()
-      ctx.strokeStyle = '#4062f6'
-      ctx.lineWidth = 2
-      ctx.setLineDash([5, 4])
-      ctx.strokeRect(p.x - borderW / 2, p.y - borderH / 2, borderW, borderH)
-      ctx.restore()
-    }
-
-    if (state.bubble && state.bubble.text) {
-      bubble(ctx, state, p.x, p.y, scale)
-    }
-  })
-
-  // 鼠标点击反馈
-  if (store.running && engine.mouse.clickFlash > 0) {
-    // 保留扩展位
-  }
+  const states = actorIds()
+    .map((id) => actorState(id))
+    .filter(Boolean)
+  drawActorStates(ctx, states, sxScale, !store.running)
 }
 
 function hitTest(stagePoint) {
@@ -306,18 +517,19 @@ function hitTest(stagePoint) {
   for (const id of ids) {
     const state = actorState(id)
     if (!state || !state.visible) continue
-    const style = project.value.styles.stylesDict[state.styleId]
-    const img = style ? loadImage(style.url) : null
-    let w = 80
-    let h = 80
-    if (img && img.naturalWidth) {
-      w = img.naturalWidth * (state.scale / 100)
-      h = img.naturalHeight * (state.scale / 100)
-    } else {
-      w = 80 * (state.scale / 100)
-      h = 80 * (state.scale / 100)
+    const { width: w, height: h } = actorBox(state, 1)
+    let dx = stagePoint.x - state.x
+    let dy = stagePoint.y - state.y
+    const rad = ((state.rotation || 0) * Math.PI) / 180
+    if (rad) {
+      const cos = Math.cos(rad)
+      const sin = Math.sin(rad)
+      const lx = dx * cos - dy * sin
+      const ly = dx * sin + dy * cos
+      dx = lx
+      dy = ly
     }
-    if (Math.abs(stagePoint.x - state.x) <= w / 2 && Math.abs(stagePoint.y - state.y) <= h / 2) {
+    if (Math.abs(dx) <= w / 2 && Math.abs(dy) <= h / 2) {
       return id
     }
   }
@@ -325,11 +537,43 @@ function hitTest(stagePoint) {
 }
 
 let dragging = null
+let transformGesture = null
+let activePointerId = null
+
+function normalizeRotation(deg) {
+  const value = ((((deg + 180) % 360) + 360) % 360) - 180
+  return Math.round(value * 10) / 10
+}
+
+function updateCursor(displayPoint) {
+  const canvas = canvasRef.value
+  if (!canvas) return
+  const state = selectionControlState()
+  if (state) {
+    const handle = selectionHandleAt(state, displayPoint)
+    if (handle === 'rotate') {
+      canvas.style.cursor = 'grab'
+      return
+    }
+    if (handle === 'scale') {
+      canvas.style.cursor = 'nwse-resize'
+      return
+    }
+  }
+  const point = displayToStage(displayPoint)
+  canvas.style.cursor = hitTest(point) ? 'move' : 'default'
+}
 
 function handlePointerDown(event) {
-  const point = screenToStage(event.clientX, event.clientY)
-  const actorId = hitTest(point)
+  const canvas = canvasRef.value
+  if (canvas && event.pointerId !== undefined) {
+    activePointerId = event.pointerId
+    if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId)
+  }
+  const displayPoint = displayPointFromEvent(event)
+  const point = displayToStage(displayPoint)
   if (store.running) {
+    const actorId = hitTest(point)
     engine.pointerDown(point.x, point.y, actorId)
     const state = actorId ? engine.actors[actorId] : null
     if (state && state.draggable) {
@@ -337,6 +581,33 @@ function handlePointerDown(event) {
     }
     return
   }
+  const controlState = selectionControlState()
+  if (controlState) {
+    const handle = selectionHandleAt(controlState, displayPoint)
+    if (handle) {
+      const center = stageToScreen(controlState.x, controlState.y)
+      if (handle === 'rotate') {
+        transformGesture = {
+          mode: 'rotate',
+          actorId: controlState.id,
+          center,
+          lastAngle: Math.atan2(displayPoint.y - center.y, displayPoint.x - center.x),
+          rotation: controlState.rotation || 0
+        }
+        canvasRef.value.style.cursor = 'grabbing'
+      } else {
+        transformGesture = {
+          mode: 'scale',
+          actorId: controlState.id,
+          center,
+          startScale: controlState.scale || 100,
+          startDist: Math.hypot(displayPoint.x - center.x, displayPoint.y - center.y)
+        }
+      }
+      return
+    }
+  }
+  const actorId = hitTest(point)
   if (actorId) {
     store.selectActor(actorId)
     const data = project.value.actors.actorsDict[actorId]
@@ -344,22 +615,53 @@ function handlePointerDown(event) {
       dragging = {
         id: actorId,
         offsetX: point.x - data.position.x,
-        offsetY: point.y - data.position.y,
+        offsetY: point.y - data.position.y
       }
+      canvasRef.value.style.cursor = 'move'
     }
   } else {
     store.selectScene(project.value.scenes.currentSceneId)
   }
 }
 
+function applyTransformGesture(displayPoint) {
+  const gesture = transformGesture
+  const data = project.value.actors.actorsDict[gesture.actorId]
+  if (!data) {
+    transformGesture = null
+    return
+  }
+  if (gesture.mode === 'scale') {
+    if (gesture.startDist <= 0) return
+    const dist = Math.hypot(displayPoint.x - gesture.center.x, displayPoint.y - gesture.center.y)
+    const scale = Math.max(1, gesture.startScale * (dist / gesture.startDist))
+    data.scale = Math.round(scale * 10) / 10
+  } else if (gesture.mode === 'rotate') {
+    const angle = Math.atan2(displayPoint.y - gesture.center.y, displayPoint.x - gesture.center.x)
+    let delta = angle - gesture.lastAngle
+    while (delta > Math.PI) delta -= Math.PI * 2
+    while (delta < -Math.PI) delta += Math.PI * 2
+    gesture.lastAngle = angle
+    gesture.rotation += (delta * 180) / Math.PI
+    data.rotation = normalizeRotation(gesture.rotation)
+  }
+  store.touchStage()
+}
+
 function handlePointerMove(event) {
-  const point = screenToStage(event.clientX, event.clientY)
+  if (activePointerId !== null && event.pointerId !== activePointerId) return
+  const displayPoint = displayPointFromEvent(event)
+  const point = displayToStage(displayPoint)
   if (store.running) {
     engine.pointerMove(point.x, point.y)
     if (dragging && engine.actors[dragging.id]) {
       engine.actors[dragging.id].x = point.x - dragging.offsetX
       engine.actors[dragging.id].y = point.y - dragging.offsetY
     }
+    return
+  }
+  if (transformGesture) {
+    applyTransformGesture(displayPoint)
     return
   }
   if (dragging) {
@@ -369,12 +671,28 @@ function handlePointerMove(event) {
       data.position.y = point.y - dragging.offsetY
       store.touchStage()
     }
+    return
   }
+  updateCursor(displayPoint)
 }
 
-function handlePointerUp() {
+function handlePointerUp(event) {
+  if (event && activePointerId !== null && event.pointerId !== activePointerId) return
+  const pointerId = activePointerId
+  activePointerId = null
+  const canvas = canvasRef.value
+  if (pointerId !== null && canvas && canvas.hasPointerCapture && canvas.hasPointerCapture(pointerId)) {
+    canvas.releasePointerCapture(pointerId)
+  }
   dragging = null
+  transformGesture = null
+  if (canvas) canvas.style.cursor = 'default'
   if (store.running) engine.pointerUp()
+}
+
+function handlePointerLeave() {
+  if (activePointerId !== null) return
+  handlePointerUp()
 }
 
 function handleFullscreen() {
@@ -390,7 +708,10 @@ onMounted(() => {
     window.__kittenEngine = engine
     window.__kittenStore = store
   }
-  engine.onUpdate(render)
+  engine.onUpdate(() => {
+    engineTick.value++
+    render()
+  })
   resizeObserver = new ResizeObserver(() => resize())
   if (wrapRef.value) resizeObserver.observe(wrapRef.value)
   resize()
@@ -415,7 +736,12 @@ function handleKeyUp(e) {
 }
 
 watch(
-  () => [store.stageVersion, store.project.stageSize, store.project.scenes.currentSceneId, store.running],
+  () => [
+    store.stageVersion,
+    store.project.stageSize,
+    store.project.scenes.currentSceneId,
+    store.running
+  ],
   () => {
     resize()
   }
@@ -464,7 +790,6 @@ watch(
 .stage-wrap canvas {
   touch-action: none;
   border-radius: 8px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
 }
 
 .stage-footer {

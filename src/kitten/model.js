@@ -35,6 +35,12 @@ const DEFAULT_COSTUMES = [
   'https://creation.codemao.cn/396/6e4d95aecf7441e6a9885cba405baeaf.png',
 ]
 
+export const SCREEN_NAME_MAX = 20
+
+function limitScreenName(name, max = SCREEN_NAME_MAX) {
+  return String(name ?? '').trim().slice(0, Math.max(1, max))
+}
+
 function makeStyle(url, name, extra = {}) {
   return { id: uuid(), url, name, ...extra }
 }
@@ -144,14 +150,37 @@ export function normalizeProject(raw) {
   project.stageSize = project.stageSize || { ...STAGE_SIZES.portrait }
   project.version = project.version || VERSION
 
+  project.scenes.sortList = project.scenes.sortList.filter((id) => project.scenes.scenesDict[id])
+  Object.keys(project.scenes.scenesDict).forEach((id) => {
+    if (!project.scenes.scenesDict[id].id) project.scenes.scenesDict[id].id = id
+    if (!project.scenes.sortList.includes(id)) project.scenes.sortList.push(id)
+  })
   if (!project.scenes.currentSceneId || !project.scenes.scenesDict[project.scenes.currentSceneId]) {
     project.scenes.currentSceneId = project.scenes.sortList[0] || Object.keys(project.scenes.scenesDict)[0]
   }
-  Object.values(project.scenes.scenesDict).forEach((scene) => {
-    scene.actorIds = scene.actorIds || []
+  const usedScreenNames = new Set()
+  project.scenes.sortList.forEach((id) => {
+    const scene = project.scenes.scenesDict[id]
+    if (!scene) return
+    scene.actorIds = Array.isArray(scene.actorIds)
+      ? scene.actorIds.filter((actorId) => project.actors.actorsDict[actorId])
+      : []
     scene.nekoBlockJsonList = scene.nekoBlockJsonList || []
     scene.comments = scene.comments || {}
     scene.workspaceScrollXy = scene.workspaceScrollXy || { x: 0, y: 30 }
+    scene.name = scene.name || '背景'
+    scene.styles = Array.isArray(scene.styles) ? scene.styles : []
+    if (!scene.currentStyleId && scene.styles.length) scene.currentStyleId = scene.styles[0]
+    const rawName = limitScreenName(scene.screenName || scene.name || '屏幕') || '屏幕'
+    let screenName = rawName
+    let i = 2
+    while (usedScreenNames.has(screenName)) {
+      const suffix = String(i++)
+      screenName = limitScreenName(rawName, SCREEN_NAME_MAX - suffix.length) + suffix
+    }
+    scene.screenName = screenName
+    usedScreenNames.add(screenName)
+    scene.visible = scene.visible !== false
   })
   Object.values(project.actors.actorsDict).forEach((actor) => {
     actor.nekoBlockJsonList = actor.nekoBlockJsonList || []
@@ -537,7 +566,24 @@ export function uniqueName(project, base) {
   return base + i
 }
 
-export function createScene(project, name = '场景') {
+export function uniqueScreenName(project, base = '屏幕', excludeId = '') {
+  const used = new Set(
+    (project.scenes.sortList || [])
+      .filter((id) => id !== excludeId)
+      .map((id) => project.scenes.scenesDict[id]?.screenName)
+      .filter(Boolean)
+  )
+  const raw = limitScreenName(base) || '屏幕'
+  if (!used.has(raw)) return raw
+  let i = 2
+  for (;;) {
+    const suffix = String(i++)
+    const name = limitScreenName(raw, SCREEN_NAME_MAX - suffix.length) + suffix
+    if (!used.has(name)) return name
+  }
+}
+
+export function createScene(project, screenName = '屏幕') {
   const backdrop = makeStyle(DEFAULT_BACKDROP, '背景', { centerPoint: { x: 0, y: 0 } })
   project.styles.stylesDict[backdrop.id] = backdrop
   const scene = {
@@ -547,8 +593,8 @@ export function createScene(project, name = '场景') {
     visible: true,
     currentStyleId: backdrop.id,
     nekoBlockJsonList: [],
-    name,
-    screenName: name,
+    name: '背景',
+    screenName: uniqueScreenName(project, screenName),
     workspaceScrollXy: { x: 0, y: 30 },
     editable: true,
     comments: {},
@@ -556,6 +602,148 @@ export function createScene(project, name = '场景') {
   project.scenes.scenesDict[scene.id] = scene
   project.scenes.sortList.push(scene.id)
   return scene
+}
+
+function remapBlockFields(node, fieldMap) {
+  if (!node) return
+  if (node.fields) {
+    Object.keys(node.fields).forEach((key) => {
+      if (fieldMap.has(node.fields[key])) node.fields[key] = fieldMap.get(node.fields[key])
+    })
+  }
+  Object.values(node.inputs || {}).forEach((child) => remapBlockFields(child, fieldMap))
+  Object.values(node.statements || {}).forEach((child) => remapBlockFields(child, fieldMap))
+  if (node.next) remapBlockFields(node.next, fieldMap)
+}
+
+/** 复制屏幕：连同屏幕上的角色、造型和脚本一起复制，生成新的 id 与唯一名称。 */
+export function copyScene(project, sceneId) {
+  const source = project.scenes.scenesDict[sceneId]
+  if (!source) return null
+  const styleMap = new Map()
+  const cloneStyle = (styleId) => {
+    const style = project.styles.stylesDict[styleId]
+    if (!style) return styleId
+    if (styleMap.has(styleId)) return styleMap.get(styleId)
+    const copy = deepClone(style)
+    copy.id = uuid()
+    project.styles.stylesDict[copy.id] = copy
+    styleMap.set(styleId, copy.id)
+    return copy.id
+  }
+  const styles = (source.styles || []).map(cloneStyle)
+  const backdropId = styleMap.get(source.currentStyleId) || styles[0] || cloneStyle(DEFAULT_BACKDROP)
+  if (!styles.includes(backdropId)) styles.push(backdropId)
+
+  const actorIds = []
+  ;(source.actorIds || []).forEach((actorId) => {
+    const actor = project.actors.actorsDict[actorId]
+    if (!actor) return
+    const copy = deepClone(actor)
+    copy.id = uid(20)
+    copy.name = uniqueName(project, `${actor.name}副本`)
+    copy.styles = (actor.styles || []).map(cloneStyle)
+    copy.currentStyleId = styleMap.get(actor.currentStyleId) || copy.styles[0] || ''
+    copy.comments = copy.comments || {}
+    copy.nekoBlockJsonList = copy.nekoBlockJsonList || []
+    project.actors.actorsDict[copy.id] = copy
+    actorIds.push(copy.id)
+    // 复制角色私有的变量/列表，避免两个屏幕的角色共用同一份数据。
+    Object.keys(project.variables.variablesDict).forEach((vid) => {
+      const variable = project.variables.variablesDict[vid]
+      if (variable.currentEntityId !== actorId) return
+      const varCopy = deepClone(variable)
+      varCopy.id = uid(20)
+      varCopy.currentEntityId = copy.id
+      project.variables.variablesDict[varCopy.id] = varCopy
+      const fieldMap = new Map([[vid, varCopy.id]])
+      ;(copy.nekoBlockJsonList || []).forEach((node) => remapBlockFields(node, fieldMap))
+    })
+  })
+
+  const scene = {
+    styles,
+    actorIds,
+    id: uuid(),
+    visible: source.visible !== false,
+    currentStyleId: backdropId,
+    nekoBlockJsonList: deepClone(source.nekoBlockJsonList || []),
+    name: source.name || '背景',
+    screenName: uniqueScreenName(project, `${source.screenName || '屏幕'}副本`),
+    workspaceScrollXy: deepClone(source.workspaceScrollXy || { x: 0, y: 30 }),
+    editable: source.editable !== false,
+    comments: deepClone(source.comments || {}),
+  }
+  project.scenes.scenesDict[scene.id] = scene
+  const at = project.scenes.sortList.indexOf(sceneId)
+  if (at >= 0) project.scenes.sortList.splice(at + 1, 0, scene.id)
+  else project.scenes.sortList.push(scene.id)
+  return scene
+}
+
+export function removeScene(project, sceneId) {
+  if (!project.scenes.scenesDict[sceneId]) return null
+  if (project.scenes.sortList.length <= 1) return null
+  const scene = project.scenes.scenesDict[sceneId]
+  const stillUsed = new Set()
+  project.scenes.sortList.forEach((id) => {
+    if (id === sceneId) return
+    const other = project.scenes.scenesDict[id]
+    ;(other?.actorIds || []).forEach((actorId) => stillUsed.add(actorId))
+  })
+  ;(scene.actorIds || []).forEach((actorId) => {
+    if (stillUsed.has(actorId)) return
+    delete project.actors.actorsDict[actorId]
+    Object.keys(project.variables.variablesDict).forEach((vid) => {
+      if (project.variables.variablesDict[vid].currentEntityId === actorId) {
+        delete project.variables.variablesDict[vid]
+      }
+    })
+  })
+  Object.keys(project.variables.variablesDict).forEach((vid) => {
+    if (project.variables.variablesDict[vid].currentEntityId === sceneId) {
+      delete project.variables.variablesDict[vid]
+    }
+  })
+  delete project.broadcasts.broadcastsDict[sceneId]
+  delete project.scenes.scenesDict[sceneId]
+  const at = project.scenes.sortList.indexOf(sceneId)
+  if (at >= 0) project.scenes.sortList.splice(at, 1)
+  if (project.scenes.currentSceneId === sceneId) {
+    project.scenes.currentSceneId =
+      project.scenes.sortList[Math.min(at, project.scenes.sortList.length - 1)] ||
+      project.scenes.sortList[0]
+  }
+  return project.scenes.currentSceneId
+}
+
+export function reorderScreens(project, fromIndex, toIndex) {
+  const list = project.scenes.sortList
+  if (fromIndex < 0 || fromIndex >= list.length) return false
+  const target = Math.max(0, Math.min(list.length - 1, toIndex))
+  if (fromIndex === target) return false
+  const [id] = list.splice(fromIndex, 1)
+  list.splice(target, 0, id)
+  return true
+}
+
+export function renameScreen(project, sceneId, rawName) {
+  const scene = project.scenes.scenesDict[sceneId]
+  if (!scene) return { ok: false, error: '屏幕不存在' }
+  const name = limitScreenName(rawName)
+  if (!name) return { ok: false, error: '请输入屏幕名称' }
+  const duplicated = project.scenes.sortList.some(
+    (id) => id !== sceneId && project.scenes.scenesDict[id]?.screenName === name
+  )
+  if (duplicated) return { ok: false, error: '屏幕名称不能重复' }
+  scene.screenName = name
+  return { ok: true, name }
+}
+
+export function setCurrentScene(project, sceneId) {
+  if (!project.scenes.scenesDict[sceneId]) return false
+  project.scenes.currentSceneId = sceneId
+  return true
 }
 
 /**

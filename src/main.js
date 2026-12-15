@@ -1,6 +1,7 @@
 import '@arco-design/web-vue/dist/arco.css'
 import 'highlight.js/styles/atom-one-dark.css'
 import './theme/codemao.menus.css'
+import './theme/codemao.comments.css'
 
 import ArcoVue, { Modal } from '@arco-design/web-vue'
 import highlight from '@highlightjs/vue-plugin'

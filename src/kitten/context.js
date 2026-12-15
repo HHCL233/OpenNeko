@@ -73,6 +73,15 @@ export function broadcastOptions() {
   return list.length ? list : [['Hi', 'Hi']]
 }
 
+/** 屏幕下拉框：显示屏幕名称，值是 KittenN 的 scene id。 */
+export function screenOptions() {
+  const p = project()
+  if (!p) return [['屏幕', '']]
+  const ids = (p.scenes.sortList || []).filter((id) => p.scenes.scenesDict[id])
+  const list = ids.map((id) => [p.scenes.scenesDict[id].screenName || '屏幕', id])
+  return list.length ? list : [['屏幕', p.scenes.currentSceneId || '']]
+}
+
 export function actorOptions(includeSelf = '--self', extra = []) {
   const p = project()
   const list = [[includeSelf === '--self' ? '自己' : '角色', includeSelf]]

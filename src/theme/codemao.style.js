@@ -164,9 +164,12 @@ export const rendererConstants = {
   FIELD_BORDER_RECT_RADIUS: 4,
   FIELD_BORDER_RECT_X_PADDING: 6,
   FIELD_TEXTINPUT_BOX_SHADOW: false,
-  FIELD_DROPDOWN_NO_BORDER_RECT_SHADOW: true,
+  // 影子下拉积木也走带内边距的字段布局，内层字段底框由 renderer CSS 隐藏，
+  // 这样文字/箭头不会贴住胶囊边缘。
+  FIELD_DROPDOWN_NO_BORDER_RECT_SHADOW: false,
   FIELD_DROPDOWN_COLOURED_DIV: false,
-  FIELD_BORDER_RECT_COLOUR: '#ffffff1a',
+  // 输入槽统一压暗一档，保证数字/文本输入框在积木底色上清晰可见。
+  FIELD_BORDER_RECT_COLOUR: 'rgb(0 0 0 / 14%)',
 
   TOP_ROW_MIN_HEIGHT: METRICS.rowInset,
   TOP_ROW_PRECEDES_STATEMENT_MIN_HEIGHT: METRICS.rowInset,
