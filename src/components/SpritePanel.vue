@@ -692,6 +692,12 @@ function handleAddSceneStyle() {
   overflow-y: auto;
 
   background: var(--color-bg-2);
+
+  &,
+  * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
 }
 
 .sprite-switch {
@@ -761,14 +767,10 @@ function handleAddSceneStyle() {
 
   transition:
     background-color 150ms ease,
-    border-color 150ms ease,
-    box-shadow 150ms ease,
-    transform 150ms ease;
+    border-color 150ms ease;
 
   &:hover {
     background: var(--color-fill-2);
-    box-shadow: 0 4px 10px rgb(15 23 42 / 8%);
-    transform: translateY(-1px);
   }
 
   &.selected {
@@ -883,15 +885,11 @@ function handleAddSceneStyle() {
 
   transition:
     color 150ms ease,
-    border-color 150ms ease,
-    box-shadow 150ms ease,
-    transform 150ms ease;
+    border-color 150ms ease;
 
   &:hover {
     color: rgb(var(--primary-6));
     border-color: rgb(var(--primary-5));
-    box-shadow: 0 4px 10px rgb(15 23 42 / 8%);
-    transform: translateY(-1px);
   }
 
   .sprite-add-thumb {
@@ -1154,18 +1152,15 @@ function handleAddSceneStyle() {
 
   transition:
     border-color 150ms ease,
-    box-shadow 150ms ease,
     transform 150ms ease;
 
   &:hover {
     border-color: rgb(var(--primary-3));
-    box-shadow: 0 4px 10px rgb(15 23 42 / 8%);
     transform: translateY(-1px);
   }
 
   &.selected {
     border-color: rgb(var(--primary-5));
-    box-shadow: 0 0 0 2px rgba(var(--primary-1));
   }
 
   img {

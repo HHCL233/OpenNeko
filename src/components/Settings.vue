@@ -34,10 +34,11 @@
       </a-space>
       <a-space>
         <p>主题</p>
-        <a-radio-group :model-value="visualTheme" type="button" @change="handleVisualThemeChange">
-          <a-radio value="classic">经典</a-radio>
-          <a-radio value="pop">流行</a-radio>
-        </a-radio-group>
+        <a-select :model-value="visualTheme" style="text-align: justify" @change="handleVisualThemeChange">
+          <a-option value="classic">经典</a-option>
+          <a-option value="pop">流行</a-option>
+          <a-option value="vivid">鲜艳</a-option>
+        </a-select>
       </a-space>
     </div>
     <template #footer>
@@ -89,7 +90,7 @@ function handleThemeChange(value) {
 }
 
 function setVisualTheme(value) {
-  document.body.setAttribute('data-kn-theme', value === 'pop' ? 'pop' : 'classic')
+  document.body.setAttribute('data-kn-theme', ['pop', 'vivid'].includes(value) ? value : 'classic')
 }
 
 function handleVisualThemeChange(value) {

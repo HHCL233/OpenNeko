@@ -192,6 +192,12 @@ div.injectionDiv {
       border-radius: 2px;
     }
 
+    .blocklyToolboxCategoryContainer:focus,
+    .blocklyToolboxCategoryContainer:focus-visible,
+    .blocklyToolboxCategoryContainer.blocklyActiveFocus {
+      outline: none;
+    }
+
     .blocklyToolboxCategory {
       height: initial;
       margin: 0 4px;

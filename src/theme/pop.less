@@ -1,5 +1,6 @@
-/* 「流行」主题：更大的圆角 + 毛玻璃质感。 */
-body[data-kn-theme='pop'] {
+/* 「流行」主题：更大的圆角 + 毛玻璃质感；「鲜艳」主题基于流行，部分区域底色使用主题色。 */
+body[data-kn-theme='pop'],
+body[data-kn-theme='vivid'] {
   --border-radius-small: 6px;
   --border-radius-medium: 10px;
   --border-radius-large: 16px;
@@ -108,7 +109,61 @@ body[data-kn-theme='pop'] {
   }
 }
 
-body[data-kn-theme='pop'][arco-theme='dark'] {
+body[data-kn-theme='pop'][arco-theme='dark'],
+body[data-kn-theme='vivid'][arco-theme='dark'] {
   --kn-glass-bg: rgba(30, 30, 34, 0.58);
   --kn-pop-bg: var(--color-bg-1);
+}
+
+/* 「鲜艳」主题：基于流行，仅重点区域底色使用主题色，不使用任何渐变。 */
+body[data-kn-theme='vivid'] {
+  .kn-header {
+    background: rgb(var(--primary-2));
+    border-bottom-color: transparent;
+    box-shadow: 0 6px 24px rgba(var(--primary-6), 0.2);
+  }
+
+  div.injectionDiv > div.blocklyToolboxDiv {
+    background: rgb(var(--primary-2));
+  }
+
+  .sprite-switch button:hover {
+    background: rgba(var(--primary-6), 0.12);
+  }
+
+  .sprite-switch button.active {
+    color: var(--color-white);
+    background: rgb(var(--primary-5));
+  }
+
+  .sprite-item.selected {
+    background: rgba(var(--primary-6), 0.16);
+    border-color: rgb(var(--primary-5));
+  }
+
+  .costume-item.selected {
+    background: rgba(var(--primary-6), 0.12);
+  }
+}
+
+body[data-kn-theme='vivid'][arco-theme='dark'] {
+  .kn-header {
+    background: rgba(var(--primary-6), 0.3);
+  }
+
+  div.injectionDiv > div.blocklyToolboxDiv {
+    background: rgba(var(--primary-6), 0.24);
+  }
+
+  .sprite-switch button.active {
+    background: rgb(var(--primary-4));
+  }
+
+  .sprite-item.selected {
+    background: rgba(var(--primary-6), 0.32);
+  }
+
+  .costume-item.selected {
+    background: rgba(var(--primary-6), 0.24);
+  }
 }
