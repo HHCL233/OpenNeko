@@ -403,20 +403,25 @@ class CustomRenderInfo extends Blockly.zelos.RenderInfo {
       this.layout.shadow &&
       (this.layout.literal || this.layout.shadowDropdown)
     const round = this.outputConnection?.shape.type === this.constants_.SHAPES.ROUND
+    const badge =
+      this.layout.paramBadge && round && this.layout.singleField
     if (
       (round && !this.layout.shadow && this.layout.singleField) ||
+      badge ||
       previewParameter
     ) {
       const field = this.inputRows[0].elements.find(
         (element) => Types.isField(element) && element.field.isVisible()
       )
-      const width = previewParameter
-        ? this.layout.shadowDropdown
-          ? Math.max(previewFieldWidth(measureFieldText(field.field)), field.width)
-          : previewFieldWidth(measureFieldText(field.field))
-        : reporterWidth(field.width)
+      const width = badge
+        ? Math.max(this.height, measureFieldText(field.field) + 16)
+        : previewParameter
+          ? this.layout.shadowDropdown
+            ? Math.max(previewFieldWidth(measureFieldText(field.field)), field.width)
+            : previewFieldWidth(measureFieldText(field.field))
+          : reporterWidth(field.width)
       const difference = this.width - width
-      if (difference || previewParameter)
+      if (difference || previewParameter || badge)
         this.capsuleHeight = previewParameter
           ? METRICS.previewField
           : this.height
@@ -622,15 +627,22 @@ class CustomPathObject extends Blockly.zelos.PathObject {
     super.applyColour(block)
     if (block.isInsertionMarker()) return
     if (block.isShadow() && block.getParent()) {
-      this.svgPath.setAttribute(
-        'fill',
-        block.getParent().getColourSecondary()
-      )
-      this.svgPath.setAttribute('stroke', '#0000001a')
-      this.svgPath.setAttribute(
-        'fill-opacity',
-        block.workspace.isFlyout ? '0.5' : '1'
-      )
+      if (block.type === 'traverse_number_param') {
+        // 循环变量参数使用自己的 BLUE_7 颜色（与拖出来的取值积木一致）。
+        this.svgPath.setAttribute('fill', block.getColour())
+        this.svgPath.setAttribute('stroke', block.getColourTertiary())
+        this.svgPath.setAttribute('fill-opacity', '1')
+      } else {
+        this.svgPath.setAttribute(
+          'fill',
+          block.getParent().getColourSecondary()
+        )
+        this.svgPath.setAttribute('stroke', '#0000001a')
+        this.svgPath.setAttribute(
+          'fill-opacity',
+          block.workspace.isFlyout ? '0.5' : '1'
+        )
+      }
     }
     for (const outline of this.svgRoot.querySelectorAll(
       ':scope > .blocklyOutlinePath'

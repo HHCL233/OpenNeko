@@ -1,6 +1,8 @@
+import { registerFieldColour } from '@blockly/field-colour'
 import * as Blockly from 'blockly'
 
 import { eventIcon } from '../../assets/event-icons.js'
+import { installShadowReporterDrag } from '../../theme/codemao.dragging.js'
 import { initEventHat } from '../../theme/codemao.layout.js'
 import catalog from '../catalog.json'
 import {
@@ -146,7 +148,7 @@ function escapeXml(text) {
  * 让参数输入槽显示为可编辑的默认值（与 KittenN 一致）。
  */
 const TEXT_INPUTS = {
-  text_join: ['A', 'B'],
+  text_join: ['ADD0', 'ADD1'],
   text_contain: ['A', 'B'],
   text_select: ['text'],
   text_length: ['text'],
@@ -168,6 +170,18 @@ const BOOL_INPUTS = {
   controls_if: ['IF0'],
   logic_negate: ['logic'],
   logic_operation: ['A', 'B'],
+}
+
+const LIST_INPUTS = {
+  list_length: ['list'],
+  list_append: ['list'],
+  list_insert_value: ['list'],
+  replace_list_item: ['list'],
+  delete_list_item: ['list'],
+  list_copy: ['list', 'target_list'],
+  list_is_exist: ['list'],
+  list_index_of: ['list'],
+  list_item: ['list'],
 }
 
 const ANY_INPUTS = {
@@ -197,6 +211,9 @@ function inferShadow(def, arg) {
   }
   if ((TEXT_INPUTS[type] || []).includes(name)) {
     return { name, block: 'text', field: 'TEXT', value: '' }
+  }
+  if ((LIST_INPUTS[type] || []).includes(name)) {
+    return { name, block: 'pure_list_get', field: 'list', value: '?' }
   }
   if ((ANY_INPUTS[type] || []).includes(name)) {
     return { name, block: 'default_value', field: 'TEXT', value: '0' }
@@ -258,10 +275,10 @@ function patchEventHats(defs) {
  * 下拉选项辅助
  * ------------------------------------------------------------------ */
 
+// KittenN 内部的 default 只是被 mutator 隐藏的初始占位值，界面上只应出现 x / y 坐标
 const COORDINATE = [
-  ['位置', 'default'],
-  ['x 坐标', 'x'],
-  ['y 坐标', 'y'],
+  ['x坐标', 'x'],
+  ['y坐标', 'y'],
 ]
 const INCREASE = [
   ['增加', 'increase'],
@@ -313,7 +330,7 @@ const EVENTS = [
   },
   {
     type: 'on_running_group_activated',
-    text: '当 当前屏幕开始运行',
+    text: '当 开始运行',
     style: 'events',
     next: true,
   },
@@ -365,22 +382,25 @@ const EVENTS = [
   },
   {
     type: 'sprite_on_tap',
-    text: '当 %1 被 %2',
+    text: '当 %1 %2',
     args: [
-      RT.drop('sprite', () => actorOptions('--self', [['舞台', '--screen']]), '--self'),
       RT.drop('type', [
         ['点击', 'mouse_click'],
         ['按下', 'mouse_down'],
         ['放开', 'mouse_up'],
       ], 'mouse_click'),
+      RT.drop('sprite', () => actorOptions('--self', [['舞台', '--screen']]), '--self'),
     ],
     style: 'events',
     next: true,
   },
   {
     type: 'on_keydown',
-    text: '当按下 %1 键',
-    args: [RT.drop('key', KEY_OPTIONS, '65')],
+    text: '当 %1 %2',
+    args: [
+      RT.drop('type', [['按下', 'down'], ['放开', 'up']], 'down'),
+      RT.drop('key', KEY_OPTIONS, '65'),
+    ],
     style: 'events',
     next: true,
   },
@@ -465,7 +485,7 @@ const EVENTS = [
   },
   {
     type: 'restart',
-    text: '重新开始',
+    text: '重启',
     style: 'events',
     prev: true,
   },
@@ -534,20 +554,6 @@ const CONTROL = [
     next: true,
   },
   {
-    type: 'traverse_number',
-    text: '遍历 %1 到 %2，使用变量 %3',
-    args: [RT.value('from'), RT.value('to'), RT.text('TEXT', 'i'), RT.stmt('DO')],
-    style: 'control',
-    prev: true,
-    next: true,
-  },
-  {
-    type: 'traverse_number_value',
-    text: '循环变量',
-    style: 'control_value',
-    output: 'Number',
-  },
-  {
     type: 'break',
     text: '退出循环',
     style: 'control',
@@ -612,8 +618,8 @@ const ACTIONS = [
   },
   {
     type: 'self_change_coordinate',
-    text: '将 %1 %2 %3',
-    args: [RT.drop('coordinate', COORDINATE, 'x'), RT.drop('increase', INCREASE, 'increase'), RT.value('value')],
+    text: '%1 %2 %3',
+    args: [RT.drop('increase', INCREASE, 'increase'), RT.drop('coordinate', COORDINATE, 'x'), RT.value('value')],
     style: 'actions',
     prev: true,
     next: true,
@@ -636,7 +642,7 @@ const ACTIONS = [
   },
   {
     type: 'self_glide_to',
-    text: '在 %1 秒内滑行到 x %2 y %3',
+    text: '在 %1 秒内，移到 x %2 y %3',
     args: [RT.value('time'), RT.value('x'), RT.value('y')],
     style: 'actions',
     prev: true,
@@ -644,8 +650,8 @@ const ACTIONS = [
   },
   {
     type: 'self_glide_coordinate',
-    text: '在 %1 秒内将 %2 %3 %4',
-    args: [RT.value('time'), RT.drop('coordinate', COORDINATE, 'x'), RT.drop('increase', INCREASE, 'increase'), RT.value('value')],
+    text: '在 %1 秒内 %2 %3 %4',
+    args: [RT.value('time'), RT.drop('increase', INCREASE, 'increase'), RT.drop('coordinate', COORDINATE, 'x'), RT.value('value')],
     style: 'actions',
     prev: true,
     next: true,
@@ -669,7 +675,7 @@ const ACTIONS = [
   {
     type: 'self_point_towards',
     text: '面向 %1 度',
-    args: [RT.value('degrees')],
+    args: [RT.shadow('degrees', 'math_number_with_dial', 'NUM', null, 90)],
     style: 'actions',
     prev: true,
     next: true,
@@ -691,7 +697,7 @@ const ACTIONS = [
   },
   {
     type: 'self_set_draggable',
-    text: '设置角色 %1',
+    text: '设置 此角色 %1',
     args: [RT.drop('draggable', [['可拖动', '1'], ['不可拖动', '0']], '1')],
     style: 'actions',
     prev: true,
@@ -718,7 +724,7 @@ const APPEARANCE = [
   },
   {
     type: 'set_scale',
-    text: '设置角色大小为 %1 %',
+    text: '设置 角色大小 %1',
     args: [RT.value('scale')],
     style: 'appearance',
     prev: true,
@@ -750,7 +756,7 @@ const APPEARANCE = [
   },
   {
     type: 'self_set_effect',
-    text: '设置 %1 特效为 %2',
+    text: '设置 %1 特效 %2',
     args: [RT.drop('scope', EFFECT_OPTIONS, '0'), RT.value('value')],
     style: 'appearance',
     prev: true,
@@ -827,7 +833,7 @@ const APPEARANCE = [
   },
   {
     type: 'self_ask',
-    text: '询问 %1 并等待答复',
+    text: '对话 %1 并答复',
     args: [RT.value('text')],
     style: 'interaction',
     prev: true,
@@ -920,7 +926,7 @@ const SENSING = [
   },
   {
     type: 'effect_of_sprite',
-    text: '%1 的 %2 特效',
+    text: '%1 的 %2',
     args: [
       RT.drop('sprite', () => actorOptions('--self'), '--self'),
       RT.drop('effect', EFFECT_OPTIONS, '0'),
@@ -937,7 +943,7 @@ const SENSING = [
   },
   {
     type: 'mouse_down',
-    text: '鼠标 %1 %2',
+    text: '%1 %2',
     args: [
       RT.drop('type', [['点击', 'click'], ['按下', 'down'], ['放开', 'up']], 'click'),
       RT.drop('sprite', [['屏幕', '--screen'], ['角色', '--self']], '--screen'),
@@ -947,7 +953,7 @@ const SENSING = [
   },
   {
     type: 'check_key',
-    text: '按键 %1 %2',
+    text: '%1 %2',
     args: [
       RT.drop('type', [['按下', 'down'], ['放开', 'up']], 'down'),
       RT.drop('key', KEY_OPTIONS, '65'),
@@ -985,7 +991,7 @@ const SENSING = [
   {
     type: 'set_timer_state',
     text: '%1 计时器',
-    args: [RT.drop('type', [['开始', 'start'], ['暂停', 'pause'], ['停止', 'stop']], 'start')],
+    args: [RT.drop('type', [['开始', 'start'], ['停止', 'stop'], ['重置', 'reset']], 'start')],
     style: 'sensing',
     prev: true,
     next: true,
@@ -1057,10 +1063,10 @@ const OPERATOR = [
   },
   {
     type: 'math_round',
-    text: '将 %1 %2',
+    text: '%1 %2',
     args: [
-      RT.value('num'),
       RT.drop('type', [['四舍五入', 'round'], ['向上舍入', 'round_up'], ['向下舍入', 'round_down']], 'round'),
+      RT.value('num'),
     ],
     style: 'operator',
     output: 'Number',
@@ -1069,8 +1075,8 @@ const OPERATOR = [
     type: 'math_single',
     text: '%1 %2',
     args: [
+      RT.drop('OP', [['算术平方根', 'ROOT'], ['绝对值', 'ABS'], ['-', 'NEG'], ['ln', 'LN'], ['log10', 'LOG10'], ['e^', 'EXP'], ['10^', 'POW10']], 'ROOT'),
       RT.value('NUM'),
-      RT.drop('OP', [['的平方根', 'ROOT'], ['的绝对值', 'ABS'], ['的负值', 'NEG'], ['的 ln', 'LN'], ['的 log10', 'LOG10'], ['的 e^', 'EXP'], ['的 10^', 'POW10']], 'ROOT'),
     ],
     style: 'operator',
     output: 'Number',
@@ -1097,7 +1103,7 @@ const OPERATOR = [
   },
   {
     type: 'random',
-    text: '在 %1 到 %2 之间取随机数',
+    text: '随机整数 %1 到 %2',
     args: [RT.value('a'), RT.value('b')],
     style: 'operator',
     output: 'Number',
@@ -1141,7 +1147,7 @@ const OPERATOR = [
   {
     type: 'logic_boolean',
     text: '%1',
-    args: [RT.drop('BOOL', [['真', 'true'], ['假', 'false']], 'true')],
+    args: [RT.drop('BOOL', [['成立', 'true'], ['不成立', 'false']], 'true')],
     style: 'operator',
     output: 'Boolean',
   },
@@ -1167,8 +1173,8 @@ const OPERATOR = [
   },
   {
     type: 'text_join',
-    text: '连接 %1 和 %2',
-    args: [RT.value('A'), RT.value('B')],
+    text: '连接 %1 %2',
+    args: [RT.value('ADD0'), RT.value('ADD1')],
     style: 'operator',
     output: 'String',
   },
@@ -1286,7 +1292,7 @@ const LISTS = [
   },
   {
     type: 'list_item',
-    text: '%1 的 %2 %3 项',
+    text: '%1 %2 %3 项',
     args: [
       RT.value('list'),
       RT.drop('item', [['第', 'any'], ['最后一项', 'last']], 'any'),
@@ -1320,7 +1326,7 @@ const LISTS = [
   },
   {
     type: 'replace_list_item',
-    text: '替换 %1 的 %2 %3 项为 %4',
+    text: '替换 %1 %2 %3 项 为 %4',
     args: [
       RT.value('list'),
       RT.drop('item', [['第', 'any'], ['最后一项', 'last']], 'any'),
@@ -1333,7 +1339,7 @@ const LISTS = [
   },
   {
     type: 'delete_list_item',
-    text: '删除 %1 的 %2 %3 项',
+    text: '删除 %1 %2 %3 项',
     args: [
       RT.value('list'),
       RT.drop('item', [['第', 'any'], ['最后一项', 'last'], ['所有项', 'all']], 'any'),
@@ -1353,7 +1359,7 @@ const LISTS = [
   },
   {
     type: 'show_hide_list',
-    text: '%1 列表 %2',
+    text: '%1 %2',
     args: [
       RT.drop('show_hide', [['隐藏', 'hide'], ['显示', 'show']], 'show'),
       RT.drop('list', listOptions, '?'),
@@ -1378,8 +1384,8 @@ const LISTS = [
   },
   {
     type: 'temporary_list',
-    text: '临时列表 %1',
-    args: [RT.value('list')],
+    text: '临时列表 %1 %2',
+    args: [RT.value('ITEM0'), RT.value('ITEM1')],
     style: 'list',
     output: 'Array',
   },
@@ -1409,15 +1415,15 @@ const PEN = [
   },
   {
     type: 'self_set_pen_size',
-    text: '设置画笔粗细为 %1',
-    args: [RT.value('size')],
+    text: '设置 画笔 粗细 %1',
+    args: [RT.shadow('size', 'color_size_slider', 'NUM', null, 10)],
     style: 'pen',
     prev: true,
     next: true,
   },
   {
     type: 'self_change_pen_size',
-    text: '将画笔粗细 %1 %2',
+    text: '%1 画笔 粗细 %2',
     args: [RT.drop('increase', INCREASE, 'increase'), RT.value('steps')],
     style: 'pen',
     prev: true,
@@ -1425,7 +1431,7 @@ const PEN = [
   },
   {
     type: 'self_set_pen_color',
-    text: '设置画笔颜色为 %1',
+    text: '设置 画笔 颜色 %1',
     args: [RT.colour('color', '#ffb029')],
     style: 'pen',
     prev: true,
@@ -1460,31 +1466,23 @@ const AUDIO = [
   },
   {
     type: 'stop_audio',
-    text: '停止声音 %1',
-    args: [RT.shadow('audio_id', 'get_play_audio', 'audio_id', audioOptions, 'all_audio')],
+    text: '停止 %1',
+    args: [RT.shadow('audio_id', 'get_stop_audio', 'audio_id', audioOptions, 'all_audio')],
     style: 'audio',
     prev: true,
     next: true,
   },
   {
     type: 'get_play_audio',
-    text: '声音 %1',
+    text: '%1',
     args: [RT.drop('audio_id', audioOptions, 'all_audio')],
     style: 'audio',
     output: 'String',
   },
   {
     type: 'play_words_audio',
-    text: '朗读 %1',
+    text: '说 %1',
     args: [RT.value('text')],
-    style: 'audio',
-    prev: true,
-    next: true,
-  },
-  {
-    type: 'set_volume',
-    text: '设置音量为 %1 %',
-    args: [RT.num('volume', 100)],
     style: 'audio',
     prev: true,
     next: true,
@@ -1494,6 +1492,205 @@ const AUDIO = [
 /* ------------------------------------------------------------------ *
  * 控件（if / 函数）与兜底定义
  * ------------------------------------------------------------------ */
+
+const TRAVERSE_NUMBER = 'traverse_number'
+const TRAVERSE_PARAM = 'traverse_number_param'
+const TRAVERSE_VALUE = 'traverse_number_value'
+
+function mathShadowXml(value) {
+  return `<shadow type="math_number"><field name="NUM">${escapeXml(value)}</field></shadow>`
+}
+
+function paramShadowXml(name) {
+  return `<shadow type="${TRAVERSE_PARAM}"><field name="TEXT">${escapeXml(name)}</field></shadow>`
+}
+
+function setShadow(input, xml) {
+  if (!input || !input.connection) return
+  try {
+    input.connection.setShadowDom(Blockly.utils.xml.textToDom(xml))
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+/** 遍历积木上的「+ / −」按钮，用来增删间隔输入。 */
+class TraverseMutateField extends Blockly.FieldLabel {
+  constructor(block) {
+    super('+', 'kn-traverse-button-text')
+    this.owner = block
+    this.EDITABLE = true
+    this.backdrop_ = null
+  }
+
+  initView() {
+    super.initView()
+    if (!this.fieldGroup_) return
+    this.backdrop_ = Blockly.utils.dom.createSvgElement(
+      Blockly.utils.Svg.RECT,
+      { rx: 10, ry: 10, class: 'kn-traverse-button-bg' },
+      this.fieldGroup_
+    )
+    this.fieldGroup_.insertBefore(this.backdrop_, this.textElement_)
+    this.updateSize_()
+  }
+
+  updateSize_() {
+    const size = 20
+    this.size_ = new Blockly.utils.Size(size, size)
+    if (this.backdrop_) {
+      this.backdrop_.setAttribute('width', String(size))
+      this.backdrop_.setAttribute('height', String(size))
+      this.backdrop_.setAttribute('rx', String(size / 2))
+      this.backdrop_.setAttribute('ry', String(size / 2))
+    }
+    if (this.textElement_) {
+      this.textElement_.setAttribute('x', String(size / 2))
+      this.textElement_.setAttribute('y', String(size / 2))
+      this.textElement_.setAttribute('text-anchor', 'middle')
+      this.textElement_.setAttribute('dominant-baseline', 'central')
+    }
+  }
+
+  showEditor_() {
+    if (this.owner && typeof this.owner.toggleTraverseInterval === 'function') {
+      this.owner.toggleTraverseInterval()
+    }
+  }
+}
+
+function syncTraverseButton(block) {
+  const field = block.getField('MUTATE')
+  if (!field) return
+  const next = block.getInput('by') ? '−' : '+'
+  if (field.getValue() !== next) field.setValue(next)
+}
+
+function setTraverseInterval(block, enabled) {
+  const has = !!block.getInput('by')
+  if (has === enabled) {
+    syncTraverseButton(block)
+    return false
+  }
+  Blockly.Events.disable()
+  try {
+    if (enabled) {
+      const input = block.appendValueInput('by')
+      if (input) {
+        input.setCheck('Number')
+        input.appendField('，间隔')
+        setShadow(input, mathShadowXml('1'))
+        block.moveInputBefore('by', 'MUTATE_BUTTON')
+      }
+    } else {
+      const input = block.getInput('by')
+      const target = input?.connection?.targetBlock()
+      if (target) target.dispose(false)
+      block.removeInput('by')
+    }
+  } finally {
+    Blockly.Events.enable()
+  }
+  syncTraverseButton(block)
+  if (block.rendered) block.render()
+  return true
+}
+
+function defineTraverseBlocks() {
+  ;[TRAVERSE_NUMBER, TRAVERSE_PARAM, TRAVERSE_VALUE].forEach((type) =>
+    DEFINED.add(type)
+  )
+
+  Blockly.Blocks[TRAVERSE_PARAM] = {
+    init() {
+      this.jsonInit({
+        message0: '%1',
+        args0: [
+          { type: 'field_label_serializable', name: 'TEXT', text: 'i' },
+        ],
+        output: 'Number',
+        style: 'control_value',
+        inputsInline: true,
+      })
+    },
+  }
+
+  Blockly.Blocks[TRAVERSE_VALUE] = {
+    init() {
+      this.jsonInit({
+        message0: '%1',
+        args0: [
+          { type: 'field_label_serializable', name: 'TEXT', text: 'i' },
+        ],
+        output: 'Number',
+        style: 'control_value',
+        inputsInline: true,
+      })
+    },
+  }
+
+  Blockly.Blocks[TRAVERSE_NUMBER] = {
+    init() {
+      this.setStyle('control')
+      const from = this.appendValueInput('from')
+      from.setCheck('Number')
+      from.appendField('遍历')
+      setShadow(from, mathShadowXml('1'))
+
+      const to = this.appendValueInput('to')
+      to.setCheck('Number')
+      to.appendField('到')
+      setShadow(to, mathShadowXml('10'))
+
+      const value = this.appendValueInput('value')
+      value.setCheck('Number')
+      value.appendField('，当前')
+      setShadow(value, paramShadowXml('i'))
+
+      this.appendDummyInput('MUTATE_BUTTON').appendField(
+        new TraverseMutateField(this),
+        'MUTATE'
+      )
+      this.appendStatementInput('DO')
+      this.setInputsInline(true)
+      this.setPreviousStatement(true)
+      this.setNextStatement(true)
+
+      this.toggleTraverseInterval = () => {
+        if (!setTraverseInterval(this, !this.getInput('by'))) return
+        if (this.workspace && !this.workspace.isFlyout) {
+          try {
+            Blockly.Events.fire(
+              new Blockly.Events.BlockChange(this, 'mutation', '', '0', '1')
+            )
+          } catch (e) {
+            /* ignore */
+          }
+        }
+      }
+
+      installShadowReporterDrag(this, TRAVERSE_PARAM, TRAVERSE_VALUE)
+    },
+    mutationToDom() {
+      const mutation = document.createElement('mutation')
+      mutation.setAttribute('items', this.getInput('by') ? '2' : '1')
+      return mutation
+    },
+    domToMutation(xml) {
+      if (!xml) return
+      const items = Number(xml.getAttribute('items') || '0')
+      setTraverseInterval(this, items >= 2)
+      syncTraverseButton(this)
+    },
+    saveExtraState() {
+      return { items: this.getInput('by') ? 2 : 1 }
+    },
+    loadExtraState(state) {
+      setTraverseInterval(this, Number(state?.items || 0) >= 2)
+      syncTraverseButton(this)
+    },
+  }
+}
 
 function defineControlsIf() {
   if (DEFINED.has('controls_if')) return
@@ -1612,6 +1809,7 @@ function defineFallbackBlocks() {
 }
 
 export function installBlocks() {
+  registerFieldColour()
   const curated = [
     ...EVENTS,
     ...CONTROL,
@@ -1634,6 +1832,7 @@ export function installBlocks() {
   installProcedures()
 
   defineControlsIf()
+  defineTraverseBlocks()
   // 为所有未显式定义的 KittenN 积木提供兜底定义，保证导入/导出不丢积木。
   defineFallbackBlocks()
 }

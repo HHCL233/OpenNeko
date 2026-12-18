@@ -1,11 +1,12 @@
 import * as Blockly from 'blockly'
 
+import { installShadowReporterDrag } from '../../theme/codemao.dragging.js'
 import { initStartHat } from '../../theme/codemao.layout.js'
 import {
   ensureProcedure,
+  getCurrentTarget,
   getProcedure,
   getProcedureByName,
-  procedureOptions,
 } from '../context'
 import { uid } from '../util'
 
@@ -23,7 +24,35 @@ export const PROCEDURE_TYPES = [
   RETURN_TYPE,
   STABLE_PARAM,
   PARAM,
+  'procedure_boolean',
 ]
+
+export const PROCEDURE_KINDS = {
+  NORMAL: '执行类',
+  ROUND: '输出数/字符',
+  HEXAGONAL: '输出布尔值',
+}
+
+export const PARAM_TYPE_LABELS = {
+  Label: '说明文本',
+  String: '数/字符',
+  Number: '数字',
+  Boolean: '布尔值',
+  Custom: '下拉菜单',
+  CustomImage: '自定义图片',
+  Actor: '角色',
+  Style: '造型',
+  Audio: '声音',
+  Broadcast: '广播',
+  Variable: '变量',
+  List: '列表',
+  Ranking: '排行榜',
+  Icon: '图标',
+}
+
+function normalizeProcedureType(type) {
+  return type === 'ROUND' || type === 'HEXAGONAL' ? type : 'NORMAL'
+}
 
 function escapeXml(text) {
   return String(text ?? '')
@@ -33,15 +62,19 @@ function escapeXml(text) {
     .replace(/"/g, '&quot;')
 }
 
-/** 函数名下拉框：选项是函数名，对应 KittenN 的 NAME 字段。 */
-class ProcedureNameField extends Blockly.FieldDropdown {
-  constructor() {
-    super(() => procedureOptions())
+/**
+ * 函数显示字段：值是函数 id（KittenN 的 NAME 字段），显示为最开始的说明文本。
+ * 每个函数对应独立的定义/调用积木，不提供切换其它函数的下拉框。
+ */
+class ProcedureNameField extends Blockly.FieldLabelSerializable {
+  constructor(value = '') {
+    super(value, 'kn-procedure-name')
   }
 
-  getOptions() {
-    // 函数是动态增删的，这里始终重新生成选项，避免使用缓存。
-    return super.getOptions(false)
+  getText() {
+    const id = this.getValue()
+    const proc = getProcedure(id)
+    return (proc && proc.name) || id || ''
   }
 }
 
@@ -82,26 +115,34 @@ function paramShadowXml(param) {
   return (
     `<shadow type="${STABLE_PARAM}">` +
     `<field name="param_name">${escapeXml(param.name)}</field>` +
-    `<field name="param_default_value">${escapeXml(param.default_value || '')}</field>` +
     '</shadow>'
   )
 }
 
-/** 调用块参数槽的默认影子，按参数类型选择 KittenN 认识的影子积木。 */
+/** 调用块参数槽的默认影子，按参数类型选择 KittenN 认识的影子积木（参数无默认值）。 */
 function callShadowXml(param) {
-  const value =
-    param.default_value === undefined || param.default_value === ''
-      ? '0'
-      : String(param.default_value)
   if (param.type === 'Boolean') {
-    return `<shadow type="logic_boolean"><field name="BOOL">${
-      value === 'false' ? 'false' : 'true'
-    }</field></shadow>`
+    return '<shadow type="logic_boolean"><field name="BOOL">true</field></shadow>'
   }
   if (param.type === 'Number') {
-    return `<shadow type="math_number"><field name="NUM">${escapeXml(value)}</field></shadow>`
+    return '<shadow type="math_number"><field name="NUM">0</field></shadow>'
   }
-  return `<shadow type="default_value"><field name="TEXT">${escapeXml(value)}</field></shadow>`
+  return '<shadow type="default_value"><field name="TEXT"></field></shadow>'
+}
+
+/** 生成函数积木盒里该函数的调用积木（带 mutation，显示该函数的参数）。 */
+export function buildCallBlockXml(proc) {
+  if (!proc || !proc.id) return ''
+  const type = normalizeProcedureType(proc.type) === 'NORMAL' ? CALL_NORETURN : CALL_RETURN
+  return `<block type="${type}"><field name="NAME">${escapeXml(proc.id)}</field>${callMutation(
+    proc
+  )}</block>`
+}
+
+function returnShadowXml(type) {
+  return type === 'HEXAGONAL'
+    ? '<shadow type="procedure_boolean"><field name="VALUE">false</field></shadow>'
+    : '<shadow type="math_number"><field name="NUM">0</field></shadow>'
 }
 
 /** Label（函数名文字）和 Icon 参数只做展示，不占输入槽。 */
@@ -129,13 +170,24 @@ function removeInputs(block, prefix) {
 
 function rebuildDefParams(block) {
   const proc = getProcedure(block.getFieldValue('NAME'))
+  const params = (proc && proc.params) || []
   Blockly.Events.disable()
   try {
     removeInputs(block, 'PARAMS')
-    ;((proc && proc.params) || []).forEach((param, index) => {
-      if (isDisplayParam(param)) return
+    if (block.getInput('DEFTAIL')) block.removeInput('DEFTAIL')
+    let pendingLabels = []
+    params.forEach((param, index) => {
+      if (isDisplayParam(param)) {
+        // 第 0 项 Label 是函数名，由 NAME 字段展示
+        if (!(index === 0 && param.type === 'Label')) pendingLabels.push(param)
+        return
+      }
       const name = 'PARAMS' + index
       const input = block.appendValueInput(name)
+      pendingLabels.forEach((labelParam) => {
+        input.appendField(new Blockly.FieldLabel(labelParam.name || ''))
+      })
+      pendingLabels = []
       try {
         input.connection.setShadowDom(Blockly.utils.xml.textToDom(paramShadowXml(param)))
       } catch (e) {
@@ -147,16 +199,33 @@ function rebuildDefParams(block) {
         /* ignore */
       }
     })
+    if (pendingLabels.length) {
+      const tail = block.appendDummyInput('DEFTAIL')
+      pendingLabels.forEach((labelParam) => {
+        tail.appendField(new Blockly.FieldLabel(labelParam.name || ''))
+      })
+      try {
+        block.moveInputBefore('DEFTAIL', 'STACK')
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    params.forEach((param, index) => {
+      if (isDisplayParam(param)) return
+      const input = block.getInput('PARAMS' + index)
+      const shadow = input && input.connection && input.connection.targetBlock()
+      if (shadow && shadow.setParamType_) shadow.setParamType_(param.type)
+    })
   } finally {
     Blockly.Events.enable()
   }
   if (block.rendered) block.render()
 }
 
-function removeValueInputs(block) {
+function removeParamInputs(block) {
   const names = []
   block.inputList.forEach((input) => {
-    if (input.name && input.connection) names.push(input.name)
+    if (input.name && input.name !== 'CALLHEAD') names.push(input.name)
   })
   names.forEach((name) => {
     try {
@@ -167,26 +236,102 @@ function removeValueInputs(block) {
   })
 }
 
+function dropdownOptions(param) {
+  const options = Array.isArray(param.options) && param.options.length ? param.options : ['选项1']
+  return options.map((option) => [String(option), String(option)])
+}
+
 function rebuildCallArgs(block) {
   const proc = getProcedure(block.getFieldValue('NAME'))
   Blockly.Events.disable()
   try {
-    // KittenN 调用块的参数输入名就是参数 id
-    removeValueInputs(block)
+    // KittenN 调用块的参数输入名就是参数 id；Custom 参数用下拉字段
+    const oldValues = {}
+    ;((proc && proc.params) || []).forEach((param) => {
+      if (!param.id) return
+      const field = block.getField(param.id)
+      if (field && field.getValue) oldValues[param.id] = field.getValue()
+    })
+    removeParamInputs(block)
     ;((proc && proc.params) || []).forEach((param) => {
       if (isDisplayParam(param)) return
+      if (param.type === 'Custom') {
+        const fieldName = param.id || uid(20)
+        const inputName = 'CUSTOM_' + fieldName
+        const input = block.appendDummyInput(inputName)
+        const dropdown = new Blockly.FieldDropdown(dropdownOptions(param))
+        input.appendField(dropdown, fieldName)
+        const old = oldValues[param.id]
+        const options = dropdownOptions(param).map((item) => item[1])
+        if (old !== undefined && options.includes(old)) {
+          try {
+            dropdown.setValue(old)
+          } catch (e) {
+            /* ignore */
+          }
+        }
+        return
+      }
       const name = param.id || uid(20)
       const input = block.appendValueInput(name)
+      if (param.type === 'Boolean') {
+        try {
+          input.setCheck('Boolean')
+        } catch (e) {
+          /* ignore */
+        }
+      }
       try {
         input.connection.setShadowDom(Blockly.utils.xml.textToDom(callShadowXml(param)))
       } catch (e) {
         /* ignore */
       }
     })
+    if (block.outputConnection) {
+      const check = proc && proc.type === 'HEXAGONAL' ? 'Boolean' : null
+      const current = block.outputConnection.getCheck()
+      const same = (!check && (!current || !current.length)) || (check && current && current[0] === check)
+      if (!same && block.setOutput) {
+        try {
+          block.setOutput(true, check)
+        } catch (e) {
+          /* ignore */
+        }
+      }
+    }
   } finally {
     Blockly.Events.enable()
   }
   if (block.rendered) block.render()
+}
+
+/** 找到定义块上某个参数影子对应的参数对象。 */
+function paramForShadow(block, shadow) {
+  const proc = getProcedure(block.getFieldValue('NAME'))
+  if (!proc) return null
+  let index = -1
+  block.inputList.forEach((input) => {
+    if (
+      input.name &&
+      input.name.indexOf('PARAMS') === 0 &&
+      input.connection &&
+      input.connection.targetBlock() === shadow
+    ) {
+      index = Number(input.name.slice(6))
+    }
+  })
+  if (index < 0) return null
+  const param = (proc.params || [])[index]
+  return param && !isDisplayParam(param) ? param : null
+}
+
+/** 拖动定义块上的参数徽章时，生成绑定该参数 id 的引用积木。 */
+function createParamReporter(parent, shadow) {
+  const param = paramForShadow(parent, shadow)
+  if (!param) return null
+  const reporter = parent.workspace.newBlock(PARAM)
+  if (reporter.setParamBinding) reporter.setParamBinding(param)
+  return reporter
 }
 
 /* ------------------------------------------------------------------ *
@@ -206,7 +351,7 @@ function installDefBlock() {
     init() {
       this.setStyle('function')
       this.appendDummyInput('DEFHEAD')
-        .appendField('定义函数')
+        .appendField('定义积木:')
         .appendField(new ProcedureNameField(), 'NAME')
       this.appendStatementInput('STACK')
       this.setInputsInline(true)
@@ -214,6 +359,9 @@ function installDefBlock() {
       this.setNextStatement(false)
       initStartHat(this, { body: 'STACK', icon: FUNCTION_HAT_ICON })
       rebuildDefParams(this)
+      installShadowReporterDrag(this, STABLE_PARAM, PARAM, {
+        createReporter: (shadow) => createParamReporter(this, shadow),
+      })
       this.setOnChange((event) => {
         if (event.type === Blockly.Events.CHANGE && event.element === 'field' && event.name === 'NAME') {
           rebuildDefParams(this)
@@ -334,32 +482,54 @@ export function installProcedures() {
     init() {
       this.setStyle('function')
       this.appendDummyInput().appendField('返回')
-      const input = this.appendValueInput('VALUE')
-      try {
-        input.connection.setShadowDom(
-          Blockly.utils.xml.textToDom(
-            '<shadow type="math_number"><field name="NUM">0</field></shadow>'
-          )
-        )
-      } catch (e) {
-        /* ignore */
-      }
+      this.appendValueInput('VALUE')
       this.setPreviousStatement(true)
       this.setNextStatement(false)
       this.setInputsInline(true)
+      this.returnType_ = defaultReturnType()
+      configureReturnBlock(this, this.returnType_)
+    },
+    setReturnType_(type) {
+      configureReturnBlock(this, type)
+    },
+    mutationToDom() {
+      const mutation = Blockly.utils.xml.createElement('mutation')
+      mutation.setAttribute('items', '1')
+      mutation.setAttribute('type', this.returnType_ || defaultReturnType())
+      return mutation
+    },
+    domToMutation(xml) {
+      if (!xml) return
+      configureReturnBlock(this, xml.getAttribute('type') || 'ROUND')
     },
   }
 
-  // 函数定义块上的参数展示（名称 = 默认值）
+  // 函数定义块上的参数徽章（只读展示，可拖出参数引用积木）
   Blockly.Blocks[STABLE_PARAM] = {
     init() {
       this.setStyle('function')
-      this.appendDummyInput().appendField(new Blockly.FieldTextInput('x'), 'param_name')
-      this.appendDummyInput()
-        .appendField('=')
-        .appendField(new Blockly.FieldTextInput(''), 'param_default_value')
+      this.appendDummyInput().appendField(
+        new Blockly.FieldLabelSerializable('', 'kn-param-name'),
+        'param_name'
+      )
       this.setOutput(true)
       this.setInputsInline(true)
+    },
+    setParamType_(type) {
+      const next = type === 'Boolean' ? 'Boolean' : null
+      const current = this.outputConnection ? this.outputConnection.getCheck() : null
+      const hasCheck = !!(current && current.length)
+      if (this.setOutput && ((next && !hasCheck) || (!next && hasCheck))) {
+        Blockly.Events.disable()
+        try {
+          this.setOutput(true, next)
+        } catch (e) {
+          /* ignore */
+        } finally {
+          Blockly.Events.enable()
+        }
+      }
+      if (this.rendered) this.render()
     },
   }
 
@@ -367,9 +537,35 @@ export function installProcedures() {
   Blockly.Blocks[PARAM] = {
     init() {
       this.setStyle('function')
-      this.appendDummyInput().appendField(new Blockly.FieldTextInput('x'), 'param_name')
+      this.appendDummyInput().appendField(
+        new Blockly.FieldLabelSerializable('x', 'kn-param-ref'),
+        'param_name'
+      )
       this.setOutput(true)
       this.setInputsInline(true)
+    },
+    setParamBinding(param) {
+      this.paramId_ = (param && param.id) || ''
+      this.paramType_ = (param && param.type) || 'String'
+      const field = this.getField('param_name')
+      if (field && field.setValue) {
+        try {
+          field.setValue(param && param.name ? param.name : 'x')
+        } catch (e) {
+          /* ignore */
+        }
+      }
+      if (this.setOutput) {
+        Blockly.Events.disable()
+        try {
+          this.setOutput(true, this.paramType_ === 'Boolean' ? 'Boolean' : null)
+        } catch (e) {
+          /* ignore */
+        } finally {
+          Blockly.Events.enable()
+        }
+      }
+      if (this.rendered) this.render()
     },
     mutationToDom() {
       const mutation = Blockly.utils.xml.createElement('mutation')
@@ -381,28 +577,99 @@ export function installProcedures() {
       if (!xml) return
       this.paramId_ = xml.getAttribute('id') || ''
       this.paramType_ = xml.getAttribute('type') || 'String'
+      if (this.setOutput) {
+        Blockly.Events.disable()
+        try {
+          this.setOutput(true, this.paramType_ === 'Boolean' ? 'Boolean' : null)
+        } catch (e) {
+          /* ignore */
+        } finally {
+          Blockly.Events.enable()
+        }
+      }
     },
   }
+
+  Blockly.Blocks['procedure_boolean'] = {
+    init() {
+      this.setStyle('function')
+      this.appendDummyInput().appendField(
+        new Blockly.FieldDropdown([
+          ['成立', 'true'],
+          ['不成立', 'false'],
+        ]),
+        'VALUE'
+      )
+      this.setOutput(true, 'Boolean')
+      this.setInputsInline(true)
+    },
+  }
+}
+
+function currentProcedureType() {
+  const target = getCurrentTarget()
+  if (target && target.type === 'procedure') {
+    const proc = getProcedure(target.id)
+    if (proc) return normalizeProcedureType(proc.type)
+  }
+  return 'NORMAL'
+}
+
+function defaultReturnType() {
+  return currentProcedureType() === 'HEXAGONAL' ? 'HEXAGONAL' : 'ROUND'
+}
+
+function configureReturnBlock(block, type) {
+  const normalized = type === 'HEXAGONAL' ? 'HEXAGONAL' : 'ROUND'
+  block.returnType_ = normalized
+  Blockly.Events.disable()
+  try {
+    let input = block.getInput('VALUE')
+    if (!input) input = block.appendValueInput('VALUE')
+    const target = input.connection ? input.connection.targetBlock() : null
+    const isShadowTarget = !target || (target.isShadow && target.isShadow())
+    if (isShadowTarget && input.setCheck) {
+      try {
+        input.setCheck(normalized === 'HEXAGONAL' ? 'Boolean' : null)
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    if (input.connection && isShadowTarget) {
+      try {
+        input.connection.setShadowDom(Blockly.utils.xml.textToDom(returnShadowXml(normalized)))
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  } finally {
+    Blockly.Events.enable()
+  }
+  if (block.rendered) block.render()
 }
 
 /**
  * 在指定工作区创建函数定义积木。
  * params 需要包含 KittenN 的 Label 参数（函数名展示用），由 store 负责生成。
  */
-export function createFunctionBlock(workspace, name, paramList, procId) {
+export function createFunctionBlock(workspace, name, paramList, procId, procType) {
   let id = procId || uid(20)
   if (workspace.getBlockById(id)) id = uid(20)
-  const params = (paramList || []).map((param) =>
-    typeof param === 'string'
-      ? { id: uid(20), name: param, type: 'String', default_value: '' }
-      : {
-          id: param.id || uid(20),
-          name: param.name,
-          type: param.type || 'String',
-          default_value: param.default_value || '',
-        }
-  )
-  const proc = ensureProcedure(id, params, 'NORMAL', name)
+  const params = (paramList || []).map((param) => {
+    if (typeof param === 'string') {
+      return { id: uid(20), name: param, type: 'String', default_value: '' }
+    }
+    const out = {
+      id: param.id || uid(20),
+      name: param.name,
+      type: param.type || 'String',
+      default_value: '',
+    }
+    if (Array.isArray(param.options)) out.options = param.options.map(String)
+    if (Array.isArray(param.imageOptions)) out.imageOptions = param.imageOptions
+    return out
+  })
+  const proc = ensureProcedure(id, params, normalizeProcedureType(procType), name)
   const block = workspace.newBlock(DEF_TYPE, id)
   if (block.initSvg) block.initSvg()
   if (block.render) block.render()
@@ -415,6 +682,28 @@ export function createFunctionBlock(workspace, name, paramList, procId) {
   if (block.render) block.render()
   block.moveBy(60, 60)
   return proc
+}
+
+/** 新建输出类函数时，在函数体顶部放一个返回积木。 */
+export function appendReturnBlock(workspace, defBlock, procType) {
+  if (!workspace || !defBlock) return null
+  const type = normalizeProcedureType(procType)
+  if (type === 'NORMAL') return null
+  let block = null
+  try {
+    block = workspace.newBlock(RETURN_TYPE)
+    if (block.setReturnType_) block.setReturnType_(type)
+    if (block.initSvg) block.initSvg()
+    if (block.render) block.render()
+    const stack = defBlock.getInput('STACK')
+    if (stack && stack.connection && block.previousConnection) {
+      stack.connection.connect(block.previousConnection)
+      if (defBlock.render) defBlock.render()
+    }
+  } catch (e) {
+    block = null
+  }
+  return block
 }
 
 /* ------------------------------------------------------------------ *
@@ -452,34 +741,36 @@ function readParams(node, previous) {
   for (let i = 0; i < limit; i++) {
     const old = (previous || [])[i]
     if (old && old.type === 'Label') {
-      params.push({ ...old })
+      params.push({ ...old, default_value: '' })
       continue
     }
     const child = inputs['PARAMS' + i]
     const shadow = shadows['PARAMS' + i]
     if (!child && !shadow) {
-      if (old) params.push({ ...old })
+      if (old) params.push({ ...old, default_value: '' })
       continue
     }
     let name = ''
-    let defaultValue = ''
     let id = ''
     if (child) {
       const fields = child.fields || {}
       name = fields.param_name || ''
-      defaultValue = fields.param_default_value || ''
       id = child.id || ''
     } else {
       const fields = parseShadowFields(shadow)
       name = fields.param_name || ''
-      defaultValue = fields.param_default_value || ''
     }
-    params.push({
-      id: id || (old && old.id) || uid(20),
+    const param = {
+      // 参数下标是稳定的，旧参数 id 必须保留，不能用定义块影子积木的 id 覆盖
+      id: (old && old.id) || id || uid(20),
       name,
       type: (old && old.type) || 'String',
-      default_value: defaultValue.replace(/^=/, ''),
-    })
+      // KittenN 的函数参数不支持默认值
+      default_value: '',
+    }
+    if (old && Array.isArray(old.options)) param.options = old.options.map(String)
+    if (old && Array.isArray(old.imageOptions)) param.imageOptions = old.imageOptions
+    params.push(param)
   }
   return params
 }
@@ -529,7 +820,7 @@ function ensureLabelParam(proc) {
 function applyDefNode(proc, node) {
   proc.id = proc.id || node.id
   proc.name = proc.name || (node.fields && node.fields.NAME) || proc.id
-  proc.type = 'NORMAL'
+  proc.type = normalizeProcedureType(proc.type)
   proc.params = readParams(node, proc.params)
   ensureLabelParam(proc)
   proc.nekoBlockJsonList = proc.nekoBlockJsonList || []
@@ -549,6 +840,59 @@ function applyDefNode(proc, node) {
   node.fields = node.fields || {}
   node.fields.NAME = proc.id
   materializeParams(node, proc.params)
+  syncReturnNodes(proc)
+}
+
+/** 让返回积木的 mutation / 默认影子与函数返回类型保持一致。 */
+function syncReturnNodes(proc) {
+  const type = proc.type
+  ;(proc.nekoBlockJsonList || []).forEach((node) =>
+    walkNodes(node, (item) => {
+      if (!item || item.type !== RETURN_TYPE) return
+      if (type === 'NORMAL') return
+      item.mutation = `<mutation items="1" type="${type}"></mutation>`
+      const realValue =
+        item.inputs && item.inputs.VALUE && !item.inputs.VALUE.is_shadow
+      if (realValue) return
+      const oldValue = (item.inputs && item.inputs.VALUE) || {}
+      const oldFields = oldValue.fields || {}
+      const oldId = oldValue.id || uid(20)
+      item.shadows = item.shadows || {}
+      item.inputs = item.inputs || {}
+      if (type === 'HEXAGONAL') {
+        const value = oldFields.VALUE === 'true' ? 'true' : 'false'
+        item.shadows.VALUE = `<shadow type="procedure_boolean"><field name="VALUE">${value}</field></shadow>`
+        item.inputs.VALUE = {
+          type: 'procedure_boolean',
+          id: oldId,
+          location: [0, 0],
+          shield: false,
+          shadows: {},
+          fields: { VALUE: value },
+          is_output: true,
+          is_shadow: true,
+          parent_id: item.id,
+        }
+      } else {
+        const num =
+          oldFields.NUM !== undefined && Number.isFinite(Number(oldFields.NUM))
+            ? String(oldFields.NUM)
+            : '0'
+        item.shadows.VALUE = `<shadow type="math_number"><field name="NUM">${escapeXml(num)}</field></shadow>`
+        item.inputs.VALUE = {
+          type: 'math_number',
+          id: oldId,
+          location: [0, 0],
+          shield: false,
+          shadows: {},
+          fields: { NUM: num },
+          is_output: true,
+          is_shadow: true,
+          parent_id: item.id,
+        }
+      }
+    })
+  )
 }
 
 /** 把参数写进 inputs.PARAMS*，KittenN 从这些连接里读取参数。 */
@@ -563,7 +907,7 @@ function materializeParams(node, params) {
     const key = 'PARAMS' + index
     const fields = {
       param_name: param.name,
-      param_default_value: param.default_value || '',
+      param_default_value: '',
     }
     const child = node.inputs[key]
     if (child) {
@@ -589,6 +933,83 @@ function materializeParams(node, params) {
     if (node.shadows) delete node.shadows[key]
   })
   node.mutation = defMutation(params)
+}
+
+function findDefNode(list) {
+  let found = null
+  ;(list || []).forEach((node) =>
+    walkNodes(node, (item) => {
+      if (!found && item.type === DEF_TYPE) found = item
+    })
+  )
+  return found
+}
+
+function buildProcedureParams(configParams, previousParams, fallbackName) {
+  const prev = previousParams || []
+  const prevById = new Map(prev.filter((param) => param && param.id).map((param) => [param.id, param]))
+  const source = Array.isArray(configParams) ? configParams : prev
+  const list = source.map((raw) => {
+    const old = raw && raw.id ? prevById.get(raw.id) : null
+    const requestedType = (raw && raw.type) || (old && old.type) || 'String'
+    const type = PARAM_TYPES.has(requestedType) ? requestedType : 'String'
+    const out = {
+      id: (raw && raw.id) || (old && old.id) || uid(20),
+      name: String((raw && raw.name) ?? (old && old.name) ?? ''),
+      type,
+      default_value: '',
+    }
+    if (type === 'Custom') {
+      const options =
+        raw && Array.isArray(raw.options)
+          ? raw.options
+          : old && Array.isArray(old.options)
+            ? old.options
+            : []
+      out.options = (options.length ? options : ['选项1']).map(String)
+    } else if (raw && Array.isArray(raw.options)) {
+      out.options = raw.options.map(String)
+    }
+    if (raw && Array.isArray(raw.imageOptions)) out.imageOptions = raw.imageOptions
+    else if (old && Array.isArray(old.imageOptions)) out.imageOptions = old.imageOptions
+    return out
+  })
+  const firstLabelIndex = list.findIndex((param) => param.type === 'Label')
+  if (firstLabelIndex < 0) {
+    list.unshift({ id: 'label', name: String(fallbackName || '函数'), type: 'Label', default_value: '' })
+  } else if (firstLabelIndex > 0) {
+    list.unshift(list.splice(firstLabelIndex, 1)[0])
+  }
+  const name = String(fallbackName ?? '').trim() || list[0].name || '函数'
+  list[0].name = name
+  list.forEach((param) => {
+    if (!param.id) param.id = uid(20)
+  })
+  return { params: list, name }
+}
+
+/**
+ * 用弹窗提交的数据更新函数定义：同步 proceduresDict、定义块参数槽与返回积木。
+ */
+export function updateProcedureDefinition(project, procId, config = {}) {
+  const dict = (project && project.procedures && project.procedures.proceduresDict) || {}
+  const proc = dict[procId]
+  if (!proc) return null
+  const rawName = config.name !== undefined ? config.name : proc.name
+  const { params, name } = buildProcedureParams(config.params, proc.params, rawName)
+  proc.name = name
+  proc.type = normalizeProcedureType(config.type !== undefined ? config.type : proc.type)
+  proc.params = params
+  proc.nekoBlockJsonList = proc.nekoBlockJsonList || []
+  const def = findDefNode(proc.nekoBlockJsonList)
+  if (def) {
+    def.id = def.id || proc.id
+    def.fields = def.fields || {}
+    def.fields.NAME = proc.id
+    materializeParams(def, proc.params)
+  }
+  syncReturnNodes(proc)
+  return proc
 }
 
 /** 参数引用块的 mutation 记录参数 id，KittenN 依靠它定位参数。 */
@@ -677,7 +1098,28 @@ function applyCallNode(project, node, created) {
   node.fields.NAME = proc.id
   node.mutation = callMutation(proc)
   remapCallInputs(node, proc)
+  pruneCallNode(node, proc)
   return proc
+}
+
+/** 删除参数后清理调用块里残留的旧参数输入/字段。 */
+function pruneCallNode(node, proc) {
+  const ids = new Set(
+    (proc.params || []).filter((param) => param && !isDisplayParam(param) && param.id).map((param) => param.id)
+  )
+  ;['inputs', 'shadows'].forEach((key) => {
+    const map = node[key]
+    if (!map) return
+    Object.keys(map).forEach((name) => {
+      if (!ids.has(name)) delete map[name]
+    })
+    if (!Object.keys(map).length) delete node[key]
+  })
+  if (node.fields) {
+    Object.keys(node.fields).forEach((name) => {
+      if (name !== 'NAME' && !ids.has(name)) delete node.fields[name]
+    })
+  }
 }
 
 export function syncProcedures(project) {

@@ -140,6 +140,7 @@
           </a-tooltip>
           <a-popconfirm
             content="确定删除这个屏幕吗？"
+            type="warning"
             :disabled="scenes.length <= 1"
             @ok="handleDeleteScreen"
           >
@@ -197,6 +198,17 @@
             >
               <img v-if="thumb(styleId)" :src="thumb(styleId)" alt="" />
               <span v-else class="sprite-placeholder">?</span>
+              <a-popconfirm
+                v-if="selectedScene.styles.length > 1"
+                content="确定删除这个背景吗？"
+                type="warning"
+                position="right"
+                @ok="handleDeleteSceneStyle(styleId)"
+              >
+                <button class="costume-remove" type="button" title="删除背景" @click.stop>
+                  <icon-delete />
+                </button>
+              </a-popconfirm>
             </div>
             <button class="costume-add" title="添加背景图片" @click="handleAddSceneStyle">
               <icon-plus />
@@ -231,7 +243,7 @@
                 </template>
               </a-button>
             </a-tooltip>
-            <a-popconfirm content="确定删除这个角色吗？" @ok="handleDeleteActor">
+            <a-popconfirm content="确定删除这个角色吗？" type="warning" @ok="handleDeleteActor">
               <a-button class="props-delete" type="text" size="small" status="danger">
                 <template #icon><icon-delete /></template>
               </a-button>
@@ -304,6 +316,17 @@
             >
               <img v-if="thumb(styleId)" :src="thumb(styleId)" alt="" />
               <span v-else class="sprite-placeholder">?</span>
+              <a-popconfirm
+                v-if="selectedActor.styles.length > 1"
+                content="确定删除这个造型吗？"
+                type="warning"
+                position="right"
+                @ok="handleDeleteCostume(styleId)"
+              >
+                <button class="costume-remove" type="button" title="删除造型" @click.stop>
+                  <icon-delete />
+                </button>
+              </a-popconfirm>
             </div>
             <button class="costume-add" title="添加造型" @click="handleAddCostume">
               <icon-plus />
@@ -319,9 +342,14 @@
     >
       <div class="costume-header">
         <span class="scene-label">函数：{{ selectedProcedure.name }}</span>
-        <a-space>
+        <a-space :size="2">
           <span class="proc-param-label">{{ procedureParamText }}</span>
-          <a-popconfirm content="确定删除这个函数吗？" @ok="handleDeleteProcedure">
+          <a-tooltip content="编辑参数">
+            <a-button type="text" size="mini" @click="handleEditProcedure">
+              <template #icon><icon-edit /></template>
+            </a-button>
+          </a-tooltip>
+          <a-popconfirm content="确定删除这个函数吗？" type="warning" @ok="handleDeleteProcedure">
             <a-button type="text" size="mini" status="danger">
               <template #icon><icon-delete /></template>
             </a-button>
@@ -342,7 +370,7 @@
               <template #icon><icon-play-arrow /></template>
             </a-button>
           </a-tooltip>
-          <a-popconfirm content="确定删除这个声音吗？" @ok="handleDeleteAudio">
+          <a-popconfirm content="确定删除这个声音吗？" type="warning" @ok="handleDeleteAudio">
             <a-button type="text" size="mini" status="danger">
               <template #icon><icon-delete /></template>
             </a-button>
@@ -351,6 +379,35 @@
       </div>
     </div>
   </div>
+  <a-modal
+    v-model:visible="actorDialog.visible"
+    title="新建角色"
+    width="420px"
+    :body-style="{ padding: '16px 20px' }"
+    @ok="handleConfirmAddActor"
+  >
+    <div class="actor-create">
+      <a-radio-group v-model="actorDialog.mode" direction="vertical" class="actor-create-options">
+        <a-radio value="default">使用默认素材</a-radio>
+        <a-radio value="file">选择本地文件</a-radio>
+      </a-radio-group>
+      <div v-if="actorDialog.mode === 'file'" class="actor-create-file">
+        <a-button size="small" @click="pickActorFile">选择图片</a-button>
+        <div class="actor-create-file-info">
+          <span v-if="actorDialog.fileName" class="actor-create-filename">
+            {{ actorDialog.fileName }}
+          </span>
+          <span v-else class="actor-create-hint">支持 PNG、JPG、GIF 等图片格式</span>
+        </div>
+        <img
+          v-if="actorDialog.fileUrl"
+          :src="actorDialog.fileUrl"
+          class="actor-create-preview"
+          alt=""
+        />
+      </div>
+    </div>
+  </a-modal>
 </template>
 
 <script setup>
@@ -358,6 +415,7 @@ import { Message } from '@arco-design/web-vue'
 import {
   IconCopy,
   IconDelete,
+  IconEdit,
   IconEye,
   IconEyeInvisible,
   IconLeft,
@@ -365,8 +423,7 @@ import {
   IconPlus,
   IconRight,
 } from '@arco-design/web-vue/es/icon'
-import * as Blockly from 'blockly'
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 
 import { createActor, removeActor } from '../kitten/model'
 import { useStore } from '../store/store'
@@ -376,6 +433,12 @@ const tab = ref('actors')
 const actorName = ref('')
 const sceneName = ref('')
 const screenNameInput = ref('')
+const actorDialog = reactive({
+  visible: false,
+  mode: 'default',
+  fileName: '',
+  fileUrl: '',
+})
 
 const project = computed(() => store.project)
 const scene = computed(() => project.value.scenes.scenesDict[project.value.scenes.currentSceneId])
@@ -430,12 +493,15 @@ const actorPos = computed(() => {
   }
 })
 const procedureParamText = computed(() => {
-  const params = (selectedProcedure.value && selectedProcedure.value.params) || []
+  const proc = selectedProcedure.value
+  if (!proc) return ''
+  const typeLabel =
+    proc.type === 'ROUND' ? '输出数/字符' : proc.type === 'HEXAGONAL' ? '输出布尔值' : '执行类'
+  const params = proc.params || []
   const names = params
     .filter((param) => param.type !== 'Label' && param.type !== 'Icon')
     .map((param) => param.name)
-  if (!names.length) return '无参数'
-  return names.join('、')
+  return names.length ? `${typeLabel} · ${names.join('、')}` : `${typeLabel} · 无参数`
 })
 
 watch(
@@ -501,23 +567,54 @@ function handleRenameScreen(value) {
 }
 
 function handleAddActor() {
-  const actor = createActor(project.value, '角色')
+  actorDialog.mode = 'default'
+  actorDialog.fileName = ''
+  actorDialog.fileUrl = ''
+  actorDialog.visible = true
+}
+
+function pickActorFile() {
+  const input = document.createElement('input')
+  input.setAttribute('type', 'file')
+  input.setAttribute('accept', 'image/*')
+  input.addEventListener('change', function () {
+    const file = this.files && this.files[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.addEventListener('load', () => {
+      actorDialog.fileName = file.name
+      actorDialog.fileUrl = String(reader.result || '')
+    })
+    reader.readAsDataURL(file)
+  })
+  input.click()
+}
+
+function handleConfirmAddActor() {
+  if (actorDialog.mode === 'file' && !actorDialog.fileUrl) {
+    Message.warning('请选择本地图片')
+    return
+  }
+  const options =
+    actorDialog.mode === 'file'
+      ? {
+          url: actorDialog.fileUrl,
+          styleName: actorDialog.fileName.replace(/\.[^.]+$/, '') || '造型1',
+        }
+      : {}
+  const actor = createActor(project.value, '角色', options)
+  actorDialog.visible = false
   store.refreshTargets()
   store.selectActor(actor.id)
 }
 
 function handleAddProcedure() {
-  Blockly.dialog.prompt('函数名：', '函数1', (name) => {
-    if (!name) return
-    Blockly.dialog.prompt('参数（用逗号分隔，可留空）：', '', (paramText) => {
-      const params = String(paramText || '')
-        .split(/[,，]/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-      tab.value = 'procedures'
-      store.createProcedure(name, params)
-    })
-  })
+  tab.value = 'procedures'
+  store.openCreateProcedureEditor()
+}
+
+function handleEditProcedure() {
+  store.openEditProcedureEditor(store.selectedProcedureId)
 }
 
 function handleRenameActor(value) {
@@ -677,6 +774,38 @@ function handleAddSceneStyle() {
     selectedScene.value.currentStyleId = id
     store.touchStage()
   })
+}
+
+function deleteOwnerStyle(owner, styleId) {
+  if (!owner || !Array.isArray(owner.styles)) return
+  if (owner.styles.length <= 1) {
+    Message.warning('至少保留一个造型')
+    return
+  }
+  const index = owner.styles.indexOf(styleId)
+  if (index < 0) return
+  owner.styles.splice(index, 1)
+  if (owner.currentStyleId === styleId) {
+    owner.currentStyleId = owner.styles[Math.min(index, owner.styles.length - 1)]
+  }
+  const projectValue = project.value
+  const usedElsewhere =
+    Object.values(projectValue.actors.actorsDict || {}).some(
+      (actor) => actor.id !== owner.id && (actor.styles || []).includes(styleId)
+    ) ||
+    Object.values(projectValue.scenes.scenesDict || {}).some(
+      (sceneItem) => sceneItem.id !== owner.id && (sceneItem.styles || []).includes(styleId)
+    )
+  if (!usedElsewhere) delete projectValue.styles.stylesDict[styleId]
+  store.refreshTargets()
+}
+
+function handleDeleteCostume(styleId) {
+  deleteOwnerStyle(selectedActor.value, styleId)
+}
+
+function handleDeleteSceneStyle(styleId) {
+  deleteOwnerStyle(selectedScene.value, styleId)
 }
 </script>
 
@@ -1137,6 +1266,7 @@ function handleAddSceneStyle() {
 
 .costume-item {
   cursor: pointer;
+  position: relative;
 
   box-sizing: border-box;
   display: flex;
@@ -1150,13 +1280,10 @@ function handleAddSceneStyle() {
   border: 1px solid var(--color-border-2);
   border-radius: 8px;
 
-  transition:
-    border-color 150ms ease,
-    transform 150ms ease;
+  transition: border-color 150ms ease;
 
   &:hover {
     border-color: rgb(var(--primary-3));
-    transform: translateY(-1px);
   }
 
   &.selected {
@@ -1170,6 +1297,49 @@ function handleAddSceneStyle() {
   }
 }
 
+.costume-remove {
+  cursor: pointer;
+
+  position: absolute;
+  top: 1px;
+  right: 1px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 16px;
+  height: 16px;
+  padding: 0;
+
+  font-size: 10px;
+  color: var(--color-text-2);
+  pointer-events: none;
+
+  background: var(--color-bg-1);
+  border: 1px solid var(--color-border-2);
+  border-radius: 50%;
+
+  opacity: 0;
+
+  transition:
+    opacity 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.costume-item:hover .costume-remove,
+.costume-item.selected .costume-remove,
+.costume-remove:focus-visible {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.costume-remove:hover {
+  color: rgb(var(--danger-6));
+  border-color: rgb(var(--danger-6));
+}
+
 @keyframes sprite-panel-in {
   from {
     opacity: 0;
@@ -1180,5 +1350,53 @@ function handleAddSceneStyle() {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+.actor-create {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.actor-create-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.actor-create-file {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+
+  padding: 12px;
+
+  background: var(--color-fill-2);
+  border-radius: 8px;
+}
+
+.actor-create-file-info {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.actor-create-filename {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actor-create-hint {
+  color: var(--color-text-3);
+}
+
+.actor-create-preview {
+  width: 100%;
+  max-height: 140px;
+  object-fit: contain;
 }
 </style>

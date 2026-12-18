@@ -97,6 +97,11 @@ export function themeCSS(selector) {
        ${selector} .blocklyNonEditableText .blocklyText,
        ${selector} .blocklyEditableField .blocklyText,
        ${selector} .blocklyNonEditableField .blocklyText { fill: #fff; }`,
+    `${selector} .kn-param-default .blocklyText,
+       ${selector} .kn-param-default text,
+       ${selector} text.kn-param-default { fill: rgb(255 255 255 / 58%); }`,
+    `${selector} .kn-param-name .blocklyText,
+       ${selector} .kn-param-ref .blocklyText { fill: #fff; }`,
     `${selector} .blocklyText {
         font-feature-settings: "tnum";
         -webkit-font-smoothing: auto;
@@ -116,6 +121,12 @@ export function themeCSS(selector) {
         fill: transparent;
         stroke: none;
       }`,
+    `${selector} .kn-traverse-button-bg {
+        fill: rgb(255 255 255 / 22%);
+        stroke: rgb(255 255 255 / 55%);
+        stroke-width: 1px;
+      }`,
+    `${selector} .kn-traverse-button-text { fill: #fff; }`,
     `${selector} .blocklyHtmlInput { color: #344265; background: #fff; }`,
     `${editableHover} > rect,
        ${editableHover} > .blocklyPath { stroke: #0000001a; stroke-width: 1px; }`,

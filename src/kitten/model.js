@@ -194,24 +194,24 @@ export function normalizeProject(raw) {
   Object.values(project.procedures.proceduresDict).forEach((proc) => {
     proc.id = proc.id || ''
     proc.name = proc.name || proc.id
-    proc.type = proc.type || 'NORMAL'
+    proc.type = normalizeProcedureType(proc.type)
     proc.params = Array.isArray(proc.params) ? proc.params : []
-    proc.params = proc.params.map((param, index) => ({
-      id: param.id || `param_${index}`,
-      name:
-        param.name !== undefined
-          ? param.name
-          : param.param_name !== undefined
-            ? param.param_name
-            : param.content || '',
-      type: param.type || 'String',
-      default_value:
-        param.default_value !== undefined
-          ? String(param.default_value)
-          : param.defaultValue !== undefined
-            ? String(param.defaultValue)
-            : '',
-    }))
+    proc.params = proc.params.map((param, index) => {
+      const out = {
+        id: param.id || `param_${index}`,
+        name:
+          param.name !== undefined
+            ? param.name
+            : param.param_name !== undefined
+              ? param.param_name
+              : param.content || '',
+        type: param.type || 'String',
+        default_value: '',
+      }
+      if (Array.isArray(param.options)) out.options = param.options.map(String)
+      if (Array.isArray(param.imageOptions)) out.imageOptions = param.imageOptions
+      return out
+    })
     proc.nekoBlockJsonList = proc.nekoBlockJsonList || []
     proc.comments = proc.comments || {}
     proc.workspaceScrollXy = proc.workspaceScrollXy || { x: 132, y: 88 }
@@ -254,6 +254,10 @@ const PARAM_TYPES = new Set([
   'Icon',
   'CustomImage',
 ])
+
+function normalizeProcedureType(type) {
+  return type === 'ROUND' || type === 'HEXAGONAL' ? type : 'NORMAL'
+}
 
 function escapeXml(text) {
   return String(text ?? '')
@@ -342,15 +346,17 @@ function walkBlocks(node, fn) {
 function ensureProcedureParams(proc, def) {
   if (!Array.isArray(proc.params)) proc.params = []
   if (!proc.params.length && def) proc.params = readDefArgs(def)
-  proc.params = proc.params.map((param, index) => ({
-    id: param.id || `param_${index}`,
-    name: String(param.name ?? ''),
-    type: normalizeParamType(param.type),
-    default_value:
-      param.default_value !== undefined && param.default_value !== null
-        ? String(param.default_value)
-        : '',
-  }))
+  proc.params = proc.params.map((param, index) => {
+    const out = {
+      id: param.id || `param_${index}`,
+      name: String(param.name ?? ''),
+      type: normalizeParamType(param.type),
+      default_value: '',
+    }
+    if (Array.isArray(param.options)) out.options = param.options.map(String)
+    if (Array.isArray(param.imageOptions)) out.imageOptions = param.imageOptions
+    return out
+  })
   let addedLabel = false
   let label = proc.params.find((param) => param.type === 'Label')
   if (!label) {
@@ -466,10 +472,9 @@ function normalizeProcedureBlocks(project) {
     proc.id = proc.id || key
     const def = findDef(proc)
     const { addedLabel } = ensureProcedureParams(proc, def)
-    if (!proc.name || proc.name === proc.id) {
-      const label = proc.params.find((param) => param.type === 'Label' && param.name)
-      if (label) proc.name = label.name
-    }
+    // KittenN 没有函数名，最开始位置的说明文本就是列表/下拉里的显示文字
+    const label = proc.params.find((param) => param.type === 'Label' && param.name)
+    if (label) proc.name = label.name
     proc.name = proc.name || proc.id
     if (def) normalizeDefNode(proc, def, addedLabel)
     procs.push({ proc, addedLabel })
@@ -533,9 +538,9 @@ export function getTargetData(project, target) {
   return project.scenes.scenesDict[target.id]
 }
 
-export function createActor(project, name = '角色') {
+export function createActor(project, name = '角色', options = {}) {
   const scene = getScene(project)
-  const style = makeStyle(DEFAULT_COSTUMES[0], '造型1')
+  const style = makeStyle(options.url || DEFAULT_COSTUMES[0], options.styleName || '造型1')
   project.styles.stylesDict[style.id] = style
   const actor = {
     id: uid(20),

@@ -5,6 +5,14 @@
         <span class="stage-name">{{ sceneName }}</span>
       </a-space>
       <a-space>
+        <a-tooltip v-if="isOfficialPlayer" :content="officialPlayerSrc ? '停止播放' : '播放'">
+          <a-button type="text" size="mini" @click="toggleOfficialPlayer">
+            <template #icon>
+              <icon-pause v-if="officialPlayerSrc" />
+              <icon-play-arrow v-else />
+            </template>
+          </a-button>
+        </a-tooltip>
         <a-tooltip :content="isLandscape ? '切换为竖屏' : '切换为横屏'">
           <a-button type="text" size="mini" @click="toggleOrientation">
             <template #icon><icon-swap /></template>
@@ -26,6 +34,14 @@
         @pointercancel="handlePointerUp"
         @pointerleave="handlePointerLeave"
       ></canvas>
+      <div v-if="officialPlayerSrc" class="official-player-overlay">
+        <iframe
+          ref="officialPlayerFrameRef"
+          :src="officialPlayerSrc"
+          title="官方播放器"
+          allow="autoplay; fullscreen; clipboard-read; clipboard-write; encrypted-media; microphone; camera; midi; accelerometer; gyroscope; magnetometer; vr; picture-in-picture; bluetooth"
+        ></iframe>
+      </div>
     </div>
     <div class="stage-footer">
       <span class="stage-size">
@@ -36,16 +52,72 @@
 </template>
 
 <script setup>
-import { IconFullscreen, IconSwap } from '@arco-design/web-vue/es/icon'
+import { IconFullscreen, IconPause, IconPlayArrow, IconSwap } from '@arco-design/web-vue/es/icon'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { engine } from '../kitten/engine'
+import { playerMode } from '../store/player'
 import { useStore } from '../store/store'
 
 const store = useStore()
 const canvasRef = ref()
 const wrapRef = ref()
 const project = computed(() => store.project)
+
+const isOfficialPlayer = computed(() => playerMode.value === 'official')
+const officialPlayerSrc = ref('')
+const officialPlayerFrameRef = ref()
+let officialPlayerBlobUrl = ''
+let officialPlayerTimer = 0
+
+function stopOfficialPlayer() {
+  if (officialPlayerTimer) {
+    clearInterval(officialPlayerTimer)
+    officialPlayerTimer = 0
+  }
+  if (!officialPlayerSrc.value && !officialPlayerBlobUrl) return
+  officialPlayerSrc.value = ''
+  if (officialPlayerBlobUrl) {
+    URL.revokeObjectURL(officialPlayerBlobUrl)
+    officialPlayerBlobUrl = ''
+  }
+}
+
+/** 同源 iframe：等官方播放器加载完作品后自动点击它的开始按钮，实现一键播放。 */
+function startOfficialPlayerAutoPlay() {
+  if (officialPlayerTimer) clearInterval(officialPlayerTimer)
+  let attempts = 0
+  officialPlayerTimer = setInterval(() => {
+    attempts += 1
+    const frame = officialPlayerFrameRef.value
+    const start = frame?.contentDocument?.querySelector('[class*="CoverMask_start"]')
+    if (start) {
+      start.click()
+      clearInterval(officialPlayerTimer)
+      officialPlayerTimer = 0
+    } else if (attempts >= 150) {
+      clearInterval(officialPlayerTimer)
+      officialPlayerTimer = 0
+    }
+  }, 100)
+}
+
+function toggleOfficialPlayer() {
+  if (officialPlayerSrc.value) {
+    stopOfficialPlayer()
+    return
+  }
+  store.saveCurrentWorkspace()
+  const blob = new Blob([JSON.stringify(store.project)], { type: 'application/json' })
+  officialPlayerBlobUrl = URL.createObjectURL(blob)
+  const params = new URLSearchParams({
+    fileUrl: officialPlayerBlobUrl,
+    toolType: 'KN',
+    api_env: 'production'
+  })
+  officialPlayerSrc.value = `${import.meta.env.BASE_URL}player/official/index.html?${params.toString()}`
+  startOfficialPlayerAutoPlay()
+}
 
 const display = ref({ width: 240, height: 384 })
 const dpr = ref(1)
@@ -81,6 +153,7 @@ const isLandscape = computed(() => store.stageOrientation === 'landscape')
 const orientationLabel = computed(() => (isLandscape.value ? '横屏' : '竖屏'))
 
 function toggleOrientation() {
+  stopOfficialPlayer()
   store.setStageOrientation(isLandscape.value ? 'portrait' : 'landscape')
 }
 
@@ -720,6 +793,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopOfficialPlayer()
   if (resizeObserver) resizeObserver.disconnect()
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('keyup', handleKeyUp)
@@ -744,6 +818,17 @@ watch(
   ],
   () => {
     resize()
+  }
+)
+
+watch(playerMode, (value) => {
+  if (value !== 'official') stopOfficialPlayer()
+})
+
+watch(
+  () => store.project,
+  () => {
+    stopOfficialPlayer()
   }
 )
 </script>
@@ -775,6 +860,8 @@ watch(
 }
 
 .stage-wrap {
+  position: relative;
+
   display: flex;
   flex: 1;
   align-items: center;
@@ -790,6 +877,26 @@ watch(
 .stage-wrap canvas {
   touch-action: none;
   border-radius: 8px;
+}
+
+.official-player-overlay {
+  position: absolute;
+  inset: 2px;
+  z-index: 10;
+
+  overflow: hidden;
+
+  background: #000;
+  border-radius: 8px;
+
+  iframe {
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    border: 0;
+  }
 }
 
 .stage-footer {

@@ -123,6 +123,84 @@ export function installFieldReporterDrag(block, createReporter) {
   })
 }
 
+class ShadowReporterDragStrategy extends CodemaoBlockDragStrategy {
+  constructor(block, shadowType, reporterType, createReporter) {
+    super(block)
+    this.shadowType = shadowType
+    this.reporterType = reporterType
+    this.createReporter = createReporter || null
+    this.shadowBlock = null
+  }
+
+  getTargetBlock() {
+    if (this.block.workspace.isFlyout) return super.getTargetBlock()
+    const shadow = this.shadowBlock
+    this.shadowBlock = null
+    if (
+      !shadow ||
+      shadow.isDeadOrDying?.() ||
+      shadow.type !== this.shadowType ||
+      shadow.getParent() !== this.block
+    ) {
+      return super.getTargetBlock()
+    }
+    const workspace = this.block.workspace
+    const xy = shadow.getRelativeToSurfaceXY()
+    const name = shadow.getFieldValue?.('TEXT') || 'i'
+    let reporter = null
+    try {
+      if (this.createReporter) {
+        reporter = this.createReporter(shadow, this.block, xy)
+        if (reporter) {
+          if (reporter.initSvg) reporter.initSvg()
+          if (reporter.render) reporter.render()
+        }
+      } else {
+        reporter = workspace.newBlock(this.reporterType)
+        reporter.setFieldValue(name, 'TEXT')
+        if (reporter.initSvg) reporter.initSvg()
+        reporter.render()
+      }
+      if (reporter) {
+        reporter.moveBy(xy.x, xy.y)
+        if (reporter.select) reporter.select()
+        useCodemaoDragStrategy(reporter)
+      }
+    } catch (e) {
+      reporter = null
+    }
+    return reporter || super.getTargetBlock()
+  }
+}
+
+/**
+ * 让 C 形积木里的参数影子可以拖出来：拖动参数时创建一个独立的取值积木。
+ * options.createReporter(shadow, block, xy) 可自定义生成逻辑。
+ */
+export function installShadowReporterDrag(block, shadowType, reporterType, options = {}) {
+  const strategy = new ShadowReporterDragStrategy(
+    block,
+    shadowType,
+    reporterType,
+    options.createReporter
+  )
+  block.setDragStrategy(strategy)
+  const svgRoot = block.getSvgRoot?.()
+  if (!svgRoot) return
+  svgRoot.addEventListener('pointerdown', (event) => {
+    const target = event.target?.closest?.('.blocklyShadow')
+    const id = target?.getAttribute('data-id')
+    const shadow = id ? block.workspace.getBlockById(id) : null
+    strategy.shadowBlock =
+      shadow &&
+      shadow.isShadow() &&
+      shadow.type === shadowType &&
+      shadow.getParent() === block
+        ? shadow
+        : null
+  })
+}
+
 export class CodemaoDragger extends Blockly.dragging.Dragger {
   constructor(draggable) {
     super(draggable)

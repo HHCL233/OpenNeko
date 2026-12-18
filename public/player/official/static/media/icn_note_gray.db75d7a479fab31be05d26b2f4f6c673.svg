@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="24px" height="24px" viewBox="0 0 24 24" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>icn_note_gray</title>
+    <g id="控件" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g id="编组">
+            <rect id="矩形" x="0" y="0" width="24" height="24"></rect>
+            <path d="M12,4.5 C16.9705627,4.5 21,7.85786438 21,12 C21,16.1421356 16.9705627,19.5 12,19.5 C10.3209707,19.5 8.74932868,19.1168502 7.40411025,18.4497475 L4.05986785,19.3473102 C3.96620057,19.3724442 3.86688299,19.366251 3.77706378,19.3296752 C3.54973,19.2371014 3.44048545,18.9777651 3.53305926,18.7504313 L3.53305926,18.7504313 L4.56130603,16.2230766 C3.5760851,15.0202606 3,13.5661936 3,12 C3,7.85786438 7.02943725,4.5 12,4.5 Z" id="形状结合" fill="#95A4F3"></path>
+            <circle id="椭圆形" fill="#FFFFFF" cx="12" cy="12" r="1.25"></circle>
+            <circle id="椭圆形" fill="#FFFFFF" cx="16" cy="12" r="1.25"></circle>
+            <circle id="椭圆形" fill="#FFFFFF" cx="8" cy="12" r="1.25"></circle>
+        </g>
+    </g>
+</svg>

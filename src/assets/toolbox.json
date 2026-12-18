@@ -55,7 +55,6 @@
         { "kind": "block", "type": "repeat_forever" },
         { "kind": "block", "type": "repeat_forever_until" },
         { "kind": "block", "type": "traverse_number" },
-        { "kind": "block", "type": "traverse_number_value" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "controls_if" },
         { "kind": "block", "type": "break" }
@@ -192,8 +191,7 @@
         { "kind": "block", "type": "play_audio_and_wait" },
         { "kind": "block", "type": "stop_audio" },
         { "kind": "sep", "gap": "24" },
-        { "kind": "block", "type": "play_words_audio" },
-        { "kind": "block", "type": "set_volume" }
+        { "kind": "block", "type": "play_words_audio" }
       ]
     },
     {
@@ -239,8 +237,6 @@
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "procedures_2_defnoreturn" },
         { "kind": "block", "type": "procedures_2_return_value" },
-        { "kind": "block", "type": "procedures_2_stable_parameter" },
-        { "kind": "block", "type": "procedures_2_parameter" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "procedures_2_callnoreturn" },
         { "kind": "block", "type": "procedures_2_callreturn" }

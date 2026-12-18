@@ -34,10 +34,29 @@
       </a-space>
       <a-space>
         <p>主题</p>
-        <a-select :model-value="visualTheme" style="text-align: justify" @change="handleVisualThemeChange">
+        <a-select
+          :model-value="visualTheme"
+          style="text-align: justify"
+          @change="handleVisualThemeChange"
+        >
           <a-option value="classic">经典</a-option>
           <a-option value="pop">流行</a-option>
           <a-option value="vivid">鲜艳</a-option>
+        </a-select>
+      </a-space>
+      <a-space>
+        <p>播放器</p>
+        <a-select :model-value="playerMode" style="width: 190px" @change="handlePlayerChange">
+          <a-option value="none" label="无">
+            <a-tooltip content="不使用播放器" position="right">
+              <span class="player-option-label">无</span>
+            </a-tooltip>
+          </a-option>
+          <a-option value="official" label="官方（实验性）">
+            <a-tooltip content="官方" position="right">
+              <span class="player-option-label">官方（实验性）</span>
+            </a-tooltip>
+          </a-option>
         </a-select>
       </a-space>
     </div>
@@ -51,6 +70,8 @@
 import { IconAuto, IconDark, IconLight } from '@arco-iconbox/vue-boxy'
 import { useCookies } from '@vueuse/integrations/useCookies'
 import { onMounted, ref } from 'vue'
+
+import { playerMode, setPlayerMode } from '../store/player'
 
 const cookies = useCookies(['flyout', 'theme', 'visualTheme'])
 const visible = ref(false)
@@ -99,6 +120,10 @@ function handleVisualThemeChange(value) {
   cookies.set('visualTheme', value)
 }
 
+function handlePlayerChange(value) {
+  setPlayerMode(value)
+}
+
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (event) {
   if (themeMode.value === 'auto') {
     setTheme(event.matches ? 'dark' : 'light')
@@ -124,5 +149,14 @@ defineExpose({ handleClick })
   width: 100%;
 
   -webkit-tap-highlight-color: transparent;
+}
+
+.arco-select-dropdown .arco-select-option .arco-select-option-content:has(.player-option-label) {
+  flex: 1;
+}
+
+.player-option-label {
+  display: block;
+  width: 100%;
 }
 </style>

@@ -90,6 +90,13 @@ export function describeBlock(block) {
     values.length === 0 && lastStatement < 0 && fields.length === 1
       ? fields[0]
       : null
+  const paramBadge =
+    (block.type === 'traverse_number_param' ||
+      block.type === 'traverse_number_value') &&
+    !!block.outputConnection &&
+    values.length === 0 &&
+    lastStatement < 0 &&
+    fields.length === 1
   return {
     inputs,
     fields,
@@ -100,6 +107,7 @@ export function describeBlock(block) {
     statementLayout,
     preview,
     shadow,
+    paramBadge,
     metrics,
     headerInset: METRICS.rowInset,
     headerInputs: hat

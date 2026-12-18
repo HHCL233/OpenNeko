@@ -996,6 +996,18 @@
   resolved "https://registry.npmmirror.com/@blockly/block-plus-minus/-/block-plus-minus-13.5.1.tgz"
   integrity sha512-31XjlRVSkUS+KR1KQT5WwW/h2GLjGVj6QCWxbFG6L99amT2rJ8wOnPy7WB+KFHOAUNFA6JT6b056R3Hm1lF6Bw==
 
+"@blockly/field-colour@13.5.1":
+  version "13.5.1"
+  resolved "https://registry.npmmirror.com/@blockly/field-colour/-/field-colour-13.5.1.tgz#1d506d31ab9ecad2798c16154339bf716df512d9"
+  integrity sha512-3RvAZB2oNoaP9qic5mmcIJu7kbNDxRUVSpgOoWXea3F7wGtLr0umE3E098/Tnmrz5lvYqs7mM9Evr2BKkrewzg==
+  dependencies:
+    "@blockly/field-grid-dropdown" "^13.5.1"
+
+"@blockly/field-grid-dropdown@^13.5.1":
+  version "13.5.1"
+  resolved "https://registry.npmmirror.com/@blockly/field-grid-dropdown/-/field-grid-dropdown-13.5.1.tgz#eb36599347822c1b5606e5f6d4054cef25f5d4e7"
+  integrity sha512-TfCtJ6R5MUFlDOGW2bwQ4luMDGH4DldZPKZbWw4mw0YVSZueL/T1Yh86bhuPlc/VMFpqbhTrJN9wcr3QKIfzZg==
+
 "@blockly/plugin-workspace-search@^13.5.1":
   version "13.5.1"
   resolved "https://registry.npmmirror.com/@blockly/plugin-workspace-search/-/plugin-workspace-search-13.5.1.tgz"

@@ -22,6 +22,10 @@ export function getBlockContext() {
   return context.project
 }
 
+export function getCurrentTarget() {
+  return context.target
+}
+
 function project() {
   return context.project
 }
@@ -181,15 +185,15 @@ export function paramOptions() {
 
 function normalizeParam(param) {
   const type = param.type && param.type !== 'any' ? param.type : 'String'
-  return {
+  const out = {
     id: param.id || null,
     name: param.name !== undefined ? String(param.name) : String(param.content ?? ''),
     type,
-    default_value:
-      param.default_value !== undefined && param.default_value !== null
-        ? String(param.default_value)
-        : '',
+    default_value: '',
   }
+  if (Array.isArray(param.options)) out.options = param.options.map(String)
+  if (Array.isArray(param.imageOptions)) out.imageOptions = param.imageOptions
+  return out
 }
 
 /**

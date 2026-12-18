@@ -25,6 +25,7 @@
   </a-layout>
   <Screenshot />
   <Dialog />
+  <FunctionEditor />
 </template>
 
 <script setup>
@@ -39,6 +40,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import Codespace from './components/Codespace.vue'
 import Dialog from './components/Dialog.vue'
+import FunctionEditor from './components/FunctionEditor.vue'
 import ProjectHeader from './components/ProjectHeader.vue'
 import Screenshot from './components/Screenshot.vue'
 import Search from './components/Search.vue'

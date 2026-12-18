@@ -118,11 +118,11 @@ function blockToNode(block) {
     if (mutation) node.mutation = Blockly.Xml.domToText(mutation)
   }
   if (block.type === 'controls_if') {
-    const hasElse = block.getInputTargetBlock('ELSE')
     const hasElseIf = block.getInputTargetBlock('IF1')
-    if (hasElse || hasElseIf) {
-      node.mutation = `<mutation${hasElseIf ? ' elseif="1"' : ''}${hasElse ? ' else="1"' : ''}></mutation>`
-    }
+    node.mutation = `<mutation${hasElseIf ? ' elseif="1"' : ''} else="1"></mutation>`
+  }
+  if (block.type === 'text_join' || block.type === 'temporary_list') {
+    node.mutation = '<mutation items="2"></mutation>'
   }
 
   const fields = {}
@@ -130,6 +130,12 @@ function blockToNode(block) {
 
   block.inputList.forEach((input) => {
     input.fieldRow.forEach((field) => {
+      if (
+        block.type === 'traverse_number' &&
+        field.name === 'MUTATE'
+      ) {
+        return
+      }
       if (field.name && field.getValue && !(field.isVisible && !field.isVisible())) {
         try {
           const value = field.getValue()
@@ -144,9 +150,15 @@ function blockToNode(block) {
 
     const target = input.connection.targetBlock()
 
-    // 连接到影子积木：写入 shadows，不写入 inputs，保持 KittenN 的存储方式。
+    // 连接到影子积木：shadows 里存 XML 供编辑器还原，inputs 里同时存影子节点供运行时编译。
     if (target && target.isShadow && target.isShadow()) {
       shadows[input.name] = shadowBlockToXml(target)
+      if (!isStatementInput(input)) {
+        const child = blockToNode(target)
+        child.parent_id = node.id
+        node.inputs = node.inputs || {}
+        node.inputs[input.name] = child
+      }
       return
     }
 
@@ -166,6 +178,17 @@ function blockToNode(block) {
 
   if (Object.keys(fields).length) node.fields = fields
   if (Object.keys(shadows).length) node.shadows = shadows
+
+  // KittenN 的遍历循环参数是挂在 value 输入上的普通子积木（不是 is_shadow 节点），
+  // 但编辑器里用影子还原；导出时按 KittenN 结构写成普通子节点。
+  if (
+    block.type === 'traverse_number' &&
+    node.inputs &&
+    node.inputs.value &&
+    node.inputs.value.type === 'traverse_number_param'
+  ) {
+    delete node.inputs.value.is_shadow
+  }
 
   // 数值积木的字段约束，和 KittenN 保持一致
   const constraints = {}
@@ -228,11 +251,22 @@ function applyFields(block, node) {
   // mutation 会重建动态输入（如函数参数槽），必须在写入影子之前执行
   if (node.mutation && node.mutation.length > 2 && block.domToMutation) {
     try {
-      const dom = Blockly.Xml.textToDom(node.mutation)
+      const dom = Blockly.utils.xml.textToDom(node.mutation)
       block.domToMutation(dom)
     } catch (e) {
       /* ignore */
     }
+    // 调用块的下拉参数字段由 mutation 动态创建，需要再写一次字段值
+    Object.keys(fields).forEach((name) => {
+      const field = block.getField(name)
+      if (field && field.setValue) {
+        try {
+          field.setValue(fields[name])
+        } catch (e) {
+          /* ignore invalid dropdown value */
+        }
+      }
+    })
   }
 
   // 影子积木字段
@@ -269,6 +303,29 @@ function applyFields(block, node) {
       } else {
         applyShadowFields(existing, parsed.fields)
       }
+    } catch (e) {
+      /* ignore */
+    }
+  })
+  // KittenN 的 inputs 里也会带影子节点；shadows 缺失时用节点字段补出影子。
+  Object.entries(node.inputs || {}).forEach(([name, childNode]) => {
+    if (!childNode || !childNode.is_shadow || !childNode.type) return
+    if (shadows[name]) return
+    const input = block.getInput(name)
+    if (!input || !input.connection) return
+    const existing = input.connection.targetBlock()
+    if (existing && !(existing.isShadow && existing.isShadow())) return
+    if (childNode.type === 'logic_empty' || !Blockly.Blocks[childNode.type]) return
+    const childFields = Object.entries(childNode.fields || {})
+    const xml =
+      `<shadow type="${childNode.type}">` +
+      childFields
+        .map(([key, value]) => `<field name="${key}">${escapeXml(value)}</field>`)
+        .join('') +
+      '</shadow>'
+    try {
+      input.connection.setShadowDom(Blockly.utils.xml.textToDom(xml))
+      applyShadowFields(input.connection.targetBlock(), childFields)
     } catch (e) {
       /* ignore */
     }
@@ -358,6 +415,8 @@ function buildTree(workspace, node, parentBlock, inputName, relation) {
     Object.entries(node.inputs).forEach(([name, childNode]) => {
       const input = block.getInput(name)
       if (!input || !input.connection) return
+      // 影子节点已通过 shadows 还原为输入槽默认值，不能再当作真实积木连接。
+      if (childNode && childNode.is_shadow) return
       buildTree(workspace, childNode, block, name, 'value')
     })
   }
@@ -373,6 +432,52 @@ function buildTree(workspace, node, parentBlock, inputName, relation) {
  */
 function normalizeLegacyScreenNode(node) {
   if (!node || typeof node !== 'object') return
+  if (node.type === 'traverse_number') {
+    const inputNode = node.inputs && node.inputs.value
+    let paramName = ''
+    if (inputNode && inputNode.type === 'traverse_number_param') {
+      paramName = String(inputNode.fields?.TEXT ?? '')
+    }
+    if (!paramName && node.shadows?.value) {
+      const m = String(node.shadows.value).match(
+        /<field[^>]*name=["']TEXT["'][^>]*>([^<]*)<\/field>/
+      )
+      if (m) paramName = m[1]
+    }
+    if (!paramName && node.fields?.TEXT) paramName = String(node.fields.TEXT)
+    if (node.fields) delete node.fields.TEXT
+    if (node.inputs) {
+      delete node.inputs.value
+      if (!Object.keys(node.inputs).length) delete node.inputs
+    }
+    if (paramName) {
+      node.shadows = node.shadows || {}
+      node.shadows.value = `<shadow type="traverse_number_param"><field name="TEXT">${escapeXml(
+        paramName
+      )}</field></shadow>`
+    } else if (node.shadows) {
+      delete node.shadows.value
+      if (!Object.keys(node.shadows).length) delete node.shadows
+    }
+  }
+  if (node.type === 'text_join') {
+    if (node.inputs) {
+      if (node.inputs.A && !node.inputs.ADD0) node.inputs.ADD0 = node.inputs.A
+      if (node.inputs.B && !node.inputs.ADD1) node.inputs.ADD1 = node.inputs.B
+      delete node.inputs.A
+      delete node.inputs.B
+    }
+    if (node.shadows) {
+      if (node.shadows.A !== undefined && node.shadows.ADD0 === undefined) {
+        node.shadows.ADD0 = node.shadows.A
+      }
+      if (node.shadows.B !== undefined && node.shadows.ADD1 === undefined) {
+        node.shadows.ADD1 = node.shadows.B
+      }
+      delete node.shadows.A
+      delete node.shadows.B
+    }
+  }
   if (
     node.type === 'get_current_scene' ||
     node.type === 'scenes_index_get' ||

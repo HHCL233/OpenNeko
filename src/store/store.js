@@ -1,15 +1,17 @@
 import * as Blockly from 'blockly'
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 
 import {
+  appendReturnBlock,
   createFunctionBlock,
   PARAM,
   renameProcedureParam,
   STABLE_PARAM,
   syncProcedures,
+  updateProcedureDefinition,
 } from '../kitten/blocks/procedures'
-import { ensureProcedure, setBlockContext, setCurrentTarget, uniqueProcedureName } from '../kitten/context'
+import { ensureProcedure, setBlockContext, setCurrentTarget } from '../kitten/context'
 import {
   copyScene,
   createProject,
@@ -37,6 +39,11 @@ export const useStore = defineStore('main', () => {
   const selectedActorId = ref(null)
   const selectedSceneId = ref(null)
   const selectedProcedureId = ref(null)
+  const procedureEditor = reactive({
+    visible: false,
+    mode: 'create',
+    procId: null,
+  })
   const running = ref(false)
   const stageVersion = ref(0)
   const toolkitVersion = ref(0)
@@ -214,23 +221,85 @@ export const useStore = defineStore('main', () => {
     touchStage()
   }
 
+  function openCreateProcedureEditor() {
+    if (running.value) return
+    procedureEditor.mode = 'create'
+    procedureEditor.procId = null
+    procedureEditor.visible = true
+  }
+
+  function openEditProcedureEditor(procId) {
+    if (running.value) return
+    const id = procId || selectedProcedureId.value
+    if (!id || !project.value.procedures.proceduresDict[id]) return
+    procedureEditor.mode = 'edit'
+    procedureEditor.procId = id
+    procedureEditor.visible = true
+  }
+
+  function closeProcedureEditor() {
+    procedureEditor.visible = false
+  }
+
   /** 新建函数：创建 proceduresDict 条目、切到函数工作区并放上定义积木。 */
-  function createProcedure(name, paramNames) {
+  function createProcedure(config, legacyParamNames) {
     if (running.value) return null
     saveCurrentWorkspace()
-    const displayName = uniqueProcedureName(name)
-    const procId = uid(20)
-    // KittenN 参数数组第 0 项固定是 Label（函数名展示），真正参数从第 1 项开始
-    const params = [
-      { id: 'label', name: displayName, type: 'Label', default_value: '' },
-      ...(paramNames || []).map((paramName) => ({
-        id: uid(20),
+    let rawName = '函数1'
+    let type = 'NORMAL'
+    let rawParams = []
+    if (typeof config === 'string' || config === undefined) {
+      rawName = config || '函数1'
+      rawParams = (legacyParamNames || []).map((paramName) => ({
         name: paramName,
         type: 'String',
-        default_value: '',
-      })),
-    ]
-    const proc = ensureProcedure(procId, params, 'NORMAL', displayName)
+      }))
+    } else if (config && typeof config === 'object') {
+      if (config.name) rawName = config.name
+      if (config.type) type = config.type
+      if (Array.isArray(config.params)) rawParams = config.params
+    }
+    type = type === 'ROUND' || type === 'HEXAGONAL' ? type : 'NORMAL'
+    // KittenN 没有函数名；最开始位置的说明文本同时作为列表/下拉里的显示文字
+    const displayName = String(rawName || '').trim() || '文本'
+    const procId = uid(20)
+    const normalized = rawParams
+      .filter(Boolean)
+      .map((param) =>
+        typeof param === 'string'
+          ? { name: param, type: 'String' }
+          : { ...param, type: param.type || 'String' }
+      )
+    // KittenN 参数数组第 0 项固定是 Label（函数名展示），真正参数从第 1 项开始
+    const labelIndex = normalized.findIndex((param) => param.type === 'Label')
+    let ordered
+    if (labelIndex >= 0) {
+      const firstLabel = normalized[labelIndex]
+      ordered = [
+        { ...firstLabel, id: 'label', name: displayName, type: 'Label', default_value: '' },
+        ...normalized.filter((_, index) => index !== labelIndex),
+      ]
+    } else {
+      ordered = [
+        { id: 'label', name: displayName, type: 'Label', default_value: '' },
+        ...normalized,
+      ]
+    }
+    const params = ordered.map((param, index) => {
+      const out = {
+        id: index === 0 ? 'label' : param.id || uid(20),
+        name: String(param.name ?? ''),
+        type: param.type || 'String',
+        default_value:
+          param.default_value !== undefined && param.default_value !== null
+            ? String(param.default_value)
+            : '',
+      }
+      if (Array.isArray(param.options)) out.options = param.options.map(String)
+      if (Array.isArray(param.imageOptions)) out.imageOptions = param.imageOptions
+      return out
+    })
+    const proc = ensureProcedure(procId, params, type, displayName)
     if (!proc) return null
     selectedProcedureId.value = procId
     selectedActorId.value = null
@@ -239,12 +308,53 @@ export const useStore = defineStore('main', () => {
     setCurrentTarget(currentTarget.value)
     loadWorkspace()
     if (workspaceSvg.value) {
-      createFunctionBlock(workspaceSvg.value, displayName, params, procId)
+      createFunctionBlock(workspaceSvg.value, displayName, params, procId, type)
+      const defBlock = workspaceSvg.value.getBlockById(procId)
+      appendReturnBlock(workspaceSvg.value, defBlock, type)
     }
     saveCurrentWorkspace()
     touchStage()
     touchToolkit()
+    refreshFlyout()
     return proc
+  }
+
+  /** 弹窗编辑函数：更新函数类型、参数与定义块，并刷新当前工作区。 */
+  function updateProcedure(procId, config) {
+    if (running.value) return null
+    const id = procId || selectedProcedureId.value
+    if (!id) return null
+    saveCurrentWorkspace()
+    const proc = updateProcedureDefinition(project.value, id, config)
+    if (!proc) return null
+    syncProcedures(project.value)
+    if (
+      currentTarget.value.type === 'procedure' &&
+      currentTarget.value.id === id &&
+      workspaceSvg.value
+    ) {
+      loadWorkspace()
+    }
+    touchStage()
+    touchToolkit()
+    refreshFlyout()
+    return proc
+  }
+
+  function refreshFlyout() {
+    const workspace = workspaceSvg.value
+    if (!workspace) return
+    try {
+      const toolbox = workspace.getToolbox()
+      if (!toolbox) return
+      const selected = toolbox.getSelectedItem()
+      if (selected) {
+        toolbox.setSelectedItem(null)
+        toolbox.setSelectedItem(selected)
+      }
+    } catch (e) {
+      /* ignore */
+    }
   }
 
   function selectTarget(target) {
@@ -424,6 +534,7 @@ export const useStore = defineStore('main', () => {
     selectedActorId,
     selectedSceneId,
     selectedProcedureId,
+    procedureEditor,
     running,
     stageVersion,
     toolkitVersion,
@@ -442,7 +553,12 @@ export const useStore = defineStore('main', () => {
     moveScreen,
     renameCurrentScreen,
     selectTarget,
+    openCreateProcedureEditor,
+    openEditProcedureEditor,
+    closeProcedureEditor,
     createProcedure,
+    updateProcedure,
+    refreshFlyout,
     deleteProcedure,
     replaceProject,
     resetProject,

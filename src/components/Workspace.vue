@@ -27,7 +27,7 @@ import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import toolboxConfig from '../assets/toolbox.json'
 import { installBlocks } from '../kitten/blocks'
-import { DEF_TYPE, RETURN_TYPE } from '../kitten/blocks/procedures'
+import { buildCallBlockXml, DEF_TYPE, RETURN_TYPE } from '../kitten/blocks/procedures'
 import { createVariable, VARIABLE_TYPES } from '../kitten/model'
 import * as zh from '../msg/zh.json'
 import { useStore } from '../store/store'
@@ -46,17 +46,33 @@ const blocklyDiv = ref()
 const store = useStore()
 
 function buildToolbox() {
+  const target = store.currentTarget
+  const proc =
+    target && target.type === 'procedure'
+      ? store.project.procedures.proceduresDict[target.id]
+      : null
+  const isOutputProc = !!proc && (proc.type === 'ROUND' || proc.type === 'HEXAGONAL')
+  const procedureList = Object.values(store.project.procedures.proceduresDict || {})
   return {
     ...toolboxConfig,
     contents: toolboxConfig.contents.map((category) => {
+      if (category.name === '函数') {
+        const entries = [{ kind: 'button', text: '新建函数', callbackKey: 'CREATE_FUNCTION' }]
+        if (procedureList.length) {
+          entries.push({ kind: 'sep', gap: '24' })
+          procedureList.forEach((item) => {
+            const blockxml = buildCallBlockXml(item)
+            if (blockxml) entries.push({ kind: 'block', blockxml })
+          })
+        }
+        if (isOutputProc) {
+          entries.push({ kind: 'sep', gap: '24' })
+          entries.push({ kind: 'block', type: RETURN_TYPE })
+        }
+        return { ...category, contents: entries }
+      }
       if (!category.contents) return { ...category }
-      const contents = category.contents.filter(
-        (entry) =>
-          category.name !== '函数' ||
-          store.currentTarget?.type === 'procedure' ||
-          (entry.type !== DEF_TYPE && entry.type !== RETURN_TYPE)
-      )
-      return { ...category, contents: [...contents] }
+      return { ...category, contents: [...category.contents] }
     }),
   }
 }
@@ -187,18 +203,7 @@ onMounted(() => {
     openVariableDialog('list')
   })
   workspace.registerButtonCallback('CREATE_FUNCTION', () => {
-    Blockly.dialog.prompt('函数名：', '函数1', (name) => {
-      if (!name) return
-      Blockly.dialog.prompt('参数（用逗号分隔，可留空）：', '', (paramText) => {
-        const params = String(paramText || '')
-          .split(/[,，]/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-        store.createProcedure(name, params)
-        store.touchToolkit()
-        refreshFlyout()
-      })
-    })
+    store.openCreateProcedureEditor()
   })
 
   // 定义函数 / 返回只能用于函数工作区
@@ -224,7 +229,25 @@ onMounted(() => {
 })
 
 watch(
-  () => store.currentTarget?.type === 'procedure',
+  () => {
+    const target = store.currentTarget
+    const proc =
+      target && target.type === 'procedure'
+        ? store.project.procedures.proceduresDict[target.id]
+        : null
+    const procedureSig = Object.values(store.project.procedures.proceduresDict || {})
+      .map(
+        (item) =>
+          `${item.id}:${item.type}:${item.name}:${(item.params || [])
+            .map(
+              (param) =>
+                `${param.id}/${param.name}/${param.type}/${(param.options || []).join(',')}`
+            )
+            .join('|')}`
+      )
+      .join(';')
+    return `${target?.type}:${target?.id}:${proc?.type || ''}:${procedureSig}`
+  },
   () => {
     const workspace = store.workspaceSvg
     if (workspace) workspace.updateToolbox(buildToolbox())

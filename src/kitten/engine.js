@@ -48,6 +48,21 @@ function child(node, name) {
   return node && node.inputs ? node.inputs[name] : undefined
 }
 
+function traverseVarName(node) {
+  const param = child(node, 'value')
+  const fromInput = param && param.fields && param.fields.TEXT
+  if (typeof fromInput === 'string' && fromInput) return fromInput
+  const raw = node && node.shadows && node.shadows.value
+  if (raw) {
+    const m = String(raw).match(
+      /<field[^>]*name=["']TEXT["'][^>]*>([^<]*)<\/field>/
+    )
+    if (m) return m[1]
+  }
+  const legacy = node && node.fields && node.fields.TEXT
+  return legacy ? String(legacy) : 'i'
+}
+
 function statement(node, name) {
   return node && node.statements ? node.statements[name] : undefined
 }
@@ -405,7 +420,12 @@ export class RuntimeEngine {
       if (!this.tapHandlers[actorId]) this.tapHandlers[actorId] = []
       this.tapHandlers[actorId].push({ node: node.next, actor })
     } else if (node.type === 'on_keydown') {
-      this.keyHandlers.push({ key: field(node, 'key', '65'), node: node.next, actor })
+      this.keyHandlers.push({
+        type: field(node, 'type', 'down'),
+        key: field(node, 'key', '65'),
+        node: node.next,
+        actor,
+      })
     } else if (node.type === 'on_swipe' || node.type === 'on_screen_swipe') {
       this.swipeHandlers.push({
         direction: field(node, 'type', field(node, 'direction', 'up')),
@@ -418,6 +438,12 @@ export class RuntimeEngine {
 
   readMessage(node) {
     const v = this.evalValue(child(node, 'message'), null)
+    if (v) return String(v)
+    return shadowField(node, 'message', 'message', 'Hi')
+  }
+
+  async readMessageAsync(node, ctx) {
+    const v = await this.evalValueAsync(child(node, 'message'), ctx)
     if (v) return String(v)
     return shadowField(node, 'message', 'message', 'Hi')
   }
@@ -589,13 +615,13 @@ export class RuntimeEngine {
       }
       /* 控制 */
       case 'wait': {
-        const seconds = Math.max(0, num(this.evalValue(child(node, 'time'), ctx)))
+        const seconds = Math.max(0, num(await this.evalValueAsync(child(node, 'time'), ctx)))
         await this.sleep(seconds, gen, ctx.actor)
         return
       }
       case 'wait_until': {
         let guard = 0
-        while (!bool(this.evalValue(child(node, 'condition'), ctx))) {
+        while (!bool(await this.evalValueAsync(child(node, 'condition'), ctx))) {
           if (this.aborted(gen, ctx.actor)) throw ABORT
           await FRAME()
           guard++
@@ -604,7 +630,7 @@ export class RuntimeEngine {
         return
       }
       case 'repeat_n_times': {
-        const times = Math.floor(num(this.evalValue(child(node, 'times'), ctx)))
+        const times = Math.floor(num(await this.evalValueAsync(child(node, 'times'), ctx)))
         for (let i = 0; i < times; i++) {
           if (this.aborted(gen, ctx.actor)) throw ABORT
           const r = await this.execStack(statement(node, 'DO'), ctx, gen)
@@ -625,7 +651,7 @@ export class RuntimeEngine {
       case 'repeat_forever_until': {
         for (;;) {
           if (this.aborted(gen, ctx.actor)) throw ABORT
-          if (bool(this.evalValue(child(node, 'condition'), ctx))) break
+          if (bool(await this.evalValueAsync(child(node, 'condition'), ctx))) break
           const r = await this.execStack(statement(node, 'DO'), ctx, gen)
           if (r === 'break') break
           await FRAME()
@@ -633,14 +659,35 @@ export class RuntimeEngine {
         return
       }
       case 'traverse_number': {
-        const from = Math.floor(num(this.evalValue(child(node, 'from'), ctx)))
-        const to = Math.floor(num(this.evalValue(child(node, 'to'), ctx)))
-        for (let i = from; i <= to; i++) {
-          if (this.aborted(gen, ctx.actor)) throw ABORT
-          ctx.loopVar = String(i)
-          const r = await this.execStack(statement(node, 'DO'), ctx, gen)
-          if (r === 'break') break
-          await FRAME()
+        const from = Math.floor(num(await this.evalValueAsync(child(node, 'from'), ctx)))
+        const to = Math.floor(num(await this.evalValueAsync(child(node, 'to'), ctx)))
+        const hasBy = !!child(node, 'by')
+        const rawBy = hasBy
+          ? num(await this.evalValueAsync(child(node, 'by'), ctx), 1)
+          : 1
+        const by = rawBy === 0 ? 1 : rawBy
+        const name = traverseVarName(node)
+        const prevLoops = ctx.loopVars
+        const loops = { ...(prevLoops || {}) }
+        const hadPrev = Object.prototype.hasOwnProperty.call(loops, name)
+        const prevLoopValue = loops[name]
+        const prevLoopVar = ctx.loopVar
+        ctx.loopVars = loops
+        try {
+          for (let i = from; by > 0 ? i <= to : i >= to; i += by) {
+            if (this.aborted(gen, ctx.actor)) throw ABORT
+            loops[name] = String(i)
+            ctx.loopVar = String(i)
+            const r = await this.execStack(statement(node, 'DO'), ctx, gen)
+            if (r === 'break') break
+            await FRAME()
+          }
+        } finally {
+          if (hadPrev) loops[name] = prevLoopValue
+          else delete loops[name]
+          if (prevLoops === undefined) delete ctx.loopVars
+          else ctx.loopVars = prevLoops
+          ctx.loopVar = prevLoopVar
         }
         return
       }
@@ -648,7 +695,7 @@ export class RuntimeEngine {
       case 'destruct':
         return 'break'
       case 'controls_if': {
-        if (bool(this.evalValue(child(node, 'IF0'), ctx))) {
+        if (bool(await this.evalValueAsync(child(node, 'IF0'), ctx))) {
           return this.execStack(statement(node, 'DO0'), ctx, gen)
         }
         const elseStack = statement(node, 'ELSE') || statement(node, 'ELSE0')
@@ -669,24 +716,24 @@ export class RuntimeEngine {
       /* 事件 */
       case 'self_broadcast':
       case 'self_broadcast_and_wait': {
-        const name = this.readMessage(node)
+        const name = await this.readMessageAsync(node, ctx)
         await this.fireBroadcast(name, null, type === 'self_broadcast_and_wait', gen)
         return
       }
       case 'self_broadcast_with_param': {
-        const name = this.readMessage(node)
-        const param = this.evalValue(child(node, 'param'), ctx)
+        const name = await this.readMessageAsync(node, ctx)
+        const param = await this.evalValueAsync(child(node, 'param'), ctx)
         await this.fireBroadcast(name, param, false, gen)
         return
       }
 
       /* 动作 */
       case 'self_go_forward':
-        this.moveActor(actor, num(this.evalValue(child(node, 'steps'), ctx)))
+        this.moveActor(actor, num(await this.evalValueAsync(child(node, 'steps'), ctx)))
         this.notify()
         return
       case 'self_move_to':
-        this.setActorXY(actor, num(this.evalValue(child(node, 'x'), ctx)), num(this.evalValue(child(node, 'y'), ctx)))
+        this.setActorXY(actor, num(await this.evalValueAsync(child(node, 'x'), ctx)), num(await this.evalValueAsync(child(node, 'y'), ctx)))
         this.notify()
         return
       case 'self_move_specify': {
@@ -702,24 +749,24 @@ export class RuntimeEngine {
       }
       case 'self_set_position': {
         const coord = field(node, 'coordinate', 'x')
-        const value = num(this.evalValue(child(node, 'value'), ctx))
+        const value = num(await this.evalValueAsync(child(node, 'value'), ctx))
         if (coord === 'y') actor.y = value
         else actor.x = value
         this.notify()
         return
       }
       case 'self_set_position_x':
-        actor.x = num(this.evalValue(child(node, 'value'), ctx))
+        actor.x = num(await this.evalValueAsync(child(node, 'value'), ctx))
         this.notify()
         return
       case 'self_set_position_y':
-        actor.y = num(this.evalValue(child(node, 'value'), ctx))
+        actor.y = num(await this.evalValueAsync(child(node, 'value'), ctx))
         this.notify()
         return
       case 'self_change_coordinate': {
         const coord = field(node, 'coordinate', 'x')
         const inc = field(node, 'increase', 'increase')
-        const value = num(this.evalValue(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
+        const value = num(await this.evalValueAsync(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
         if (coord === 'y') actor.y += value
         else actor.x += value
         this.notify()
@@ -727,28 +774,28 @@ export class RuntimeEngine {
       }
       case 'self_change_coordinate_x': {
         const inc = field(node, 'increase', 'increase')
-        actor.x += num(this.evalValue(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
+        actor.x += num(await this.evalValueAsync(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
         this.notify()
         return
       }
       case 'self_change_coordinate_y': {
         const inc = field(node, 'increase', 'increase')
-        actor.y += num(this.evalValue(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
+        actor.y += num(await this.evalValueAsync(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
         this.notify()
         return
       }
       case 'self_glide_to':
       case 'self_glide_coordinate': {
-        const seconds = Math.max(0.01, num(this.evalValue(child(node, 'time'), ctx), 1))
+        const seconds = Math.max(0.01, num(await this.evalValueAsync(child(node, 'time'), ctx), 1))
         let tx = actor ? actor.x : 0
         let ty = actor ? actor.y : 0
         if (type === 'self_glide_to') {
-          tx = num(this.evalValue(child(node, 'x'), ctx))
-          ty = num(this.evalValue(child(node, 'y'), ctx))
+          tx = num(await this.evalValueAsync(child(node, 'x'), ctx))
+          ty = num(await this.evalValueAsync(child(node, 'y'), ctx))
         } else {
           const coord = field(node, 'coordinate', 'x')
           const inc = field(node, 'increase', 'increase')
-          const value = num(this.evalValue(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
+          const value = num(await this.evalValueAsync(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
           if (coord === 'y') ty += value
           else tx += value
         }
@@ -757,7 +804,7 @@ export class RuntimeEngine {
       }
       case 'self_rotate': {
         if (!actor) return
-        const deg = num(this.evalValue(child(node, 'degrees'), ctx))
+        const deg = num(await this.evalValueAsync(child(node, 'degrees'), ctx))
         if (actor.rotationType === '2') return
         actor.rotation = (actor.rotation + deg) % 360
         this.notify()
@@ -767,7 +814,7 @@ export class RuntimeEngine {
         if (actor) actor.rotationType = field(node, 'rotation_type', '0')
         return
       case 'self_point_towards':
-        if (actor) actor.rotation = num(this.evalValue(child(node, 'degrees'), ctx))
+        if (actor) actor.rotation = num(await this.evalValueAsync(child(node, 'degrees'), ctx))
         this.notify()
         return
       case 'self_face_to': {
@@ -801,27 +848,27 @@ export class RuntimeEngine {
         return
       case 'self_gradually_show_hide': {
         if (!actor) return
-        const seconds = Math.max(0.01, num(this.evalValue(child(node, 'time'), ctx), 1))
+        const seconds = Math.max(0.01, num(await this.evalValueAsync(child(node, 'time'), ctx), 1))
         const show = field(node, 'show_hide', 'show') === 'show'
         await this.fadeActor(actor, show ? 1 : 0, seconds, gen)
         if (!show) actor.visible = false
         return
       }
       case 'set_scale':
-        if (actor) actor.scale = num(this.evalValue(child(node, 'scale'), ctx), 100)
+        if (actor) actor.scale = num(await this.evalValueAsync(child(node, 'scale'), ctx), 100)
         this.notify()
         return
       case 'self_change_scale': {
         if (!actor) return
         const inc = field(node, 'increase', 'increase')
-        actor.scale += num(this.evalValue(child(node, 'scale'), ctx)) * (inc === 'decrease' ? -1 : 1)
+        actor.scale += num(await this.evalValueAsync(child(node, 'scale'), ctx)) * (inc === 'decrease' ? -1 : 1)
         this.notify()
         return
       }
       case 'set_width_height_scale': {
         if (!actor) return
         const dim = field(node, 'type', 'width')
-        const value = num(this.evalValue(child(node, 'value'), ctx))
+        const value = num(await this.evalValueAsync(child(node, 'value'), ctx))
         const size = this.actorSize(actor)
         if (dim === 'height') actor.scale = size.h > 0 ? (value / (size.h / (actor.scale / 100))) * 100 : actor.scale
         else actor.scale = size.w > 0 ? (value / (size.w / (actor.scale / 100))) * 100 : actor.scale
@@ -832,7 +879,7 @@ export class RuntimeEngine {
         if (!actor) return
         const dim = field(node, 'type', 'width')
         const inc = field(node, 'increase', 'increase')
-        const value = num(this.evalValue(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
+        const value = num(await this.evalValueAsync(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
         const size = this.actorSize(actor)
         if (dim === 'height') actor.scale = size.h > 0 ? ((size.h + value) / (size.h / (actor.scale / 100))) * 100 : actor.scale
         else actor.scale = size.w > 0 ? ((size.w + value) / (size.w / (actor.scale / 100))) * 100 : actor.scale
@@ -840,14 +887,14 @@ export class RuntimeEngine {
         return
       }
       case 'self_set_effect':
-        if (actor) actor.effects[field(node, 'scope', '0')] = num(this.evalValue(child(node, 'value'), ctx))
+        if (actor) actor.effects[field(node, 'scope', '0')] = num(await this.evalValueAsync(child(node, 'value'), ctx))
         this.notify()
         return
       case 'self_change_effect': {
         if (!actor) return
         const scope = field(node, 'scope', '0')
         const inc = field(node, 'increase', 'increase')
-        actor.effects[scope] = (actor.effects[scope] || 0) + num(this.evalValue(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
+        actor.effects[scope] = (actor.effects[scope] || 0) + num(await this.evalValueAsync(child(node, 'value'), ctx)) * (inc === 'decrease' ? -1 : 1)
         this.notify()
         return
       }
@@ -867,7 +914,7 @@ export class RuntimeEngine {
       }
       case 'set_sprite_style': {
         if (!actor) return
-        const styleId = String(this.evalValue(child(node, 'style_id'), ctx) || shadowField(node, 'style_id', 'style_id', ''))
+        const styleId = String(await this.evalValueAsync(child(node, 'style_id'), ctx) || shadowField(node, 'style_id', 'style_id', ''))
         const data = this.project.actors.actorsDict[actor.id]
         if (styleId && this.project.styles.stylesDict[styleId]) {
           actor.styleId = styleId
@@ -891,11 +938,11 @@ export class RuntimeEngine {
       case 'self_dialog_wait':
       case 'self_dialog': {
         if (!actor) return
-        const text = str(this.evalValue(child(node, 'text'), ctx))
+        const text = str(await this.evalValueAsync(child(node, 'text'), ctx))
         actor.bubble = {
           text,
           type: field(node, 'type', 'talk'),
-          time: type === 'self_dialog' ? Math.max(0.3, num(this.evalValue(child(node, 'time'), ctx), 1)) : 2,
+          time: type === 'self_dialog' ? Math.max(0.3, num(await this.evalValueAsync(child(node, 'time'), ctx), 1)) : 2,
         }
         this.notify()
         if (type === 'self_dialog') await this.sleep(actor.bubble.time, gen, ctx.actor)
@@ -909,7 +956,7 @@ export class RuntimeEngine {
         this.notify()
         return
       case 'self_ask': {
-        const text = str(this.evalValue(child(node, 'text'), ctx))
+        const text = str(await this.evalValueAsync(child(node, 'text'), ctx))
         this.answer = typeof window !== 'undefined' ? window.prompt(text, '') || '' : ''
         return
       }
@@ -931,54 +978,54 @@ export class RuntimeEngine {
       /* 变量 / 列表 */
       case 'variables_set': {
         const id = field(node, 'variable', '?')
-        this.variables[id] = this.evalValue(child(node, 'value'), ctx)
+        this.variables[id] = await this.evalValueAsync(child(node, 'value'), ctx)
         return
       }
       case 'change_variables': {
         const id = field(node, 'variable', '?')
-        const delta = num(this.evalValue(child(node, 'value'), ctx))
+        const delta = num(await this.evalValueAsync(child(node, 'value'), ctx))
         const down = field(node, 'method', 'increase') === 'decrease'
         this.variables[id] = num(this.variables[id]) + (down ? -delta : delta)
         return
       }
       case 'list_append': {
-        const list = this.evalValue(child(node, 'list'), ctx)
-        if (Array.isArray(list)) list.push(this.evalValue(child(node, 'list_item_value'), ctx))
+        const list = await this.evalValueAsync(child(node, 'list'), ctx)
+        if (Array.isArray(list)) list.push(await this.evalValueAsync(child(node, 'list_item_value'), ctx))
         return
       }
       case 'list_insert_value': {
-        const list = this.evalValue(child(node, 'list'), ctx)
+        const list = await this.evalValueAsync(child(node, 'list'), ctx)
         if (!Array.isArray(list)) return
-        const index = Math.max(0, Math.floor(num(this.evalValue(child(node, 'list_index'), ctx), 1)) - 1)
-        list.splice(index, 0, this.evalValue(child(node, 'list_item_value'), ctx))
+        const index = Math.max(0, Math.floor(num(await this.evalValueAsync(child(node, 'list_index'), ctx), 1)) - 1)
+        list.splice(index, 0, await this.evalValueAsync(child(node, 'list_item_value'), ctx))
         return
       }
       case 'replace_list_item': {
-        const list = this.evalValue(child(node, 'list'), ctx)
+        const list = await this.evalValueAsync(child(node, 'list'), ctx)
         if (!Array.isArray(list) || !list.length) return
-        const value = this.evalValue(child(node, 'list_item_value'), ctx)
+        const value = await this.evalValueAsync(child(node, 'list_item_value'), ctx)
         if (field(node, 'item', 'any') === 'last') list[list.length - 1] = value
         else {
-          const index = Math.floor(num(this.evalValue(child(node, 'list_index'), ctx), 1)) - 1
+          const index = Math.floor(num(await this.evalValueAsync(child(node, 'list_index'), ctx), 1)) - 1
           if (index >= 0 && index < list.length) list[index] = value
         }
         return
       }
       case 'delete_list_item': {
-        const list = this.evalValue(child(node, 'list'), ctx)
+        const list = await this.evalValueAsync(child(node, 'list'), ctx)
         if (!Array.isArray(list) || !list.length) return
         const mode = field(node, 'item', 'any')
         if (mode === 'all') list.length = 0
         else if (mode === 'last') list.pop()
         else {
-          const index = Math.floor(num(this.evalValue(child(node, 'list_index'), ctx), 1)) - 1
+          const index = Math.floor(num(await this.evalValueAsync(child(node, 'list_index'), ctx), 1)) - 1
           if (index >= 0 && index < list.length) list.splice(index, 1)
         }
         return
       }
       case 'list_copy': {
-        const source = this.evalValue(child(node, 'list'), ctx)
-        const target = this.evalValue(child(node, 'target_list'), ctx)
+        const source = await this.evalValueAsync(child(node, 'list'), ctx)
+        const target = await this.evalValueAsync(child(node, 'target_list'), ctx)
         if (Array.isArray(source) && Array.isArray(target)) {
           target.length = 0
           source.forEach((v) => target.push(v))
@@ -1001,12 +1048,12 @@ export class RuntimeEngine {
         this.notify()
         return
       case 'self_set_pen_size':
-        if (actor) actor.penSize = num(this.evalValue(child(node, 'size'), ctx), 4)
+        if (actor) actor.penSize = num(await this.evalValueAsync(child(node, 'size'), ctx), 4)
         return
       case 'self_change_pen_size': {
         if (!actor) return
         const inc = field(node, 'increase', 'increase')
-        actor.penSize = (actor.penSize || 4) + num(this.evalValue(child(node, 'steps'), ctx)) * (inc === 'decrease' ? -1 : 1)
+        actor.penSize = (actor.penSize || 4) + num(await this.evalValueAsync(child(node, 'steps'), ctx)) * (inc === 'decrease' ? -1 : 1)
         return
       }
       case 'self_set_pen_color':
@@ -1019,7 +1066,7 @@ export class RuntimeEngine {
       /* 声音 */
       case 'play_audio':
       case 'play_audio_and_wait': {
-        const id = String(this.evalValue(child(node, 'audio_id'), ctx) || shadowField(node, 'audio_id', 'audio_id', 'all_audio'))
+        const id = String(await this.evalValueAsync(child(node, 'audio_id'), ctx) || shadowField(node, 'audio_id', 'audio_id', 'all_audio'))
         await this.playAudio(id, type === 'play_audio_and_wait', gen)
         return
       }
@@ -1027,13 +1074,10 @@ export class RuntimeEngine {
         this.stopAudio()
         return
       case 'play_words_audio': {
-        const text = str(this.evalValue(child(node, 'text'), ctx))
+        const text = str(await this.evalValueAsync(child(node, 'text'), ctx))
         this.speak(text)
         return
       }
-      case 'set_volume':
-        this.volume = num(this.evalValue(child(node, 'volume'), ctx), 100) / 100
-        return
 
       /* 侦测 / 其他副作用 */
       case 'reset_timer':
@@ -1042,15 +1086,18 @@ export class RuntimeEngine {
         return
       case 'set_timer_state': {
         const state = field(node, 'type', 'start')
-        if (state === 'pause') {
-          this.timerValue += performance.now() - this.timerStart
-          this.timerPaused = true
+        if (state === 'stop') {
+          if (!this.timerPaused) {
+            this.timerValue += performance.now() - this.timerStart
+            this.timerPaused = true
+          }
         } else if (state === 'start') {
           this.timerStart = performance.now()
           this.timerPaused = false
         } else {
           this.timerValue = 0
           this.timerStart = performance.now()
+          this.timerPaused = false
         }
         return
       }
@@ -1058,7 +1105,7 @@ export class RuntimeEngine {
       /* 多屏幕 */
       case 'switch_to_screen': {
         const inputNode = child(node, 'screen_id')
-        let value = inputNode ? this.evalValue(inputNode, ctx) : undefined
+        let value = inputNode ? await this.evalValueAsync(inputNode, ctx) : undefined
         if (value === undefined || value === null || value === '') {
           value =
             field(node, 'screen_id', '') ||
@@ -1080,7 +1127,7 @@ export class RuntimeEngine {
 
       /* 函数 */
       case 'procedures_2_return_value': {
-        const value = this.evalValue(child(node, 'VALUE'), ctx)
+        const value = await this.evalValueAsync(child(node, 'VALUE'), ctx)
         throw { __return: value }
       }
       default:
@@ -1092,99 +1139,69 @@ export class RuntimeEngine {
     }
   }
 
-  /* --------------------------- 同步执行（取值用） --------------------------- */
+  /* ------------------------------ 取值 ------------------------------ */
 
   /**
-   * callreturn 在取值时需要立刻拿到返回值，所以这里提供一个同步执行器：
-   * 顺序执行 return 之前的语句（变量、列表、画笔、位置等同步积木）
-   * 以及 if / 循环等控制结构。带等待/动画的积木无法阻塞取值，
-   * 会启动后立即继续执行（可能提前返回）。
+   * 异步取值：表达式里出现 callreturn 时等待被调用函数执行完（包括 wait / 滑行 /
+   * 对话等待 / 播放音频并等待等）再取出返回值；没有 callreturn 时直接走同步 evalValue。
    */
-  execStackSync(node, ctx, gen) {
-    let cur = node
-    while (cur) {
-      if (this.aborted(gen, ctx.actor)) return null
-      const result = this.execBlockSync(cur, ctx, gen)
-      if (result === 'break' || result === 'restart') return result
-      cur = cur.next
+  async evalValueAsync(node, ctx) {
+    if (!node) return 0
+    if (node.__resolvedValue) return node.value
+    if (node.type === 'procedures_2_callreturn') {
+      return this.callProcedureValue(node, ctx)
     }
-    return null
+    if (!this.containsCallReturn(node)) return this.evalValue(node, ctx)
+    if (node.type === 'logic_operation') {
+      // 保持与同步求值一致的短路，避免多执行另一侧 callreturn 的副作用
+      const a = bool(await this.evalValueAsync(child(node, 'A'), ctx))
+      const isOr = field(node, 'type', 'and') === 'or'
+      if (isOr ? a : !a) return a
+      const b = bool(await this.evalValueAsync(child(node, 'B'), ctx))
+      return isOr ? a || b : a && b
+    }
+    const resolved = await this.resolveCallReturns(node, ctx)
+    return this.evalValue(resolved, ctx)
   }
 
-  execBlockSync(node, ctx, gen) {
-    switch (node.type) {
-      case 'procedures_2_return_value':
-        throw { __return: this.evalValue(child(node, 'VALUE'), ctx) }
-      case 'break':
-      case 'destruct':
-        return 'break'
-      case 'restart':
-        this.restart()
-        return 'restart'
-      case 'terminate':
-        return 'break'
-      case 'stop':
-        if (field(node, 'scope', '0') === '0') this.stopAll()
-        return null
-      case 'controls_if': {
-        if (bool(this.evalValue(child(node, 'IF0'), ctx))) {
-          return this.execStackSync(statement(node, 'DO0'), ctx, gen)
-        }
-        const elseStack = statement(node, 'ELSE') || statement(node, 'ELSE0')
-        return elseStack ? this.execStackSync(elseStack, ctx, gen) : null
-      }
-      case 'repeat_n_times': {
-        const times = Math.max(0, Math.floor(num(this.evalValue(child(node, 'times'), ctx))))
-        for (let i = 0; i < times; i++) {
-          const r = this.execStackSync(statement(node, 'DO'), ctx, gen)
-          if (r === 'break' || r === 'restart') return r
-        }
-        return null
-      }
-      case 'repeat_forever': {
-        // 同步执行不能真正无限循环，留一个上限避免卡死页面。
-        for (let i = 0; i < 10000; i++) {
-          const r = this.execStackSync(statement(node, 'DO'), ctx, gen)
-          if (r === 'break' || r === 'restart') return r
-        }
-        return null
-      }
-      case 'repeat_forever_until': {
-        for (let i = 0; i < 10000; i++) {
-          if (bool(this.evalValue(child(node, 'condition'), ctx))) break
-          const r = this.execStackSync(statement(node, 'DO'), ctx, gen)
-          if (r === 'break' || r === 'restart') return r
-        }
-        return null
-      }
-      case 'traverse_number': {
-        const from = Math.floor(num(this.evalValue(child(node, 'from'), ctx)))
-        const to = Math.floor(num(this.evalValue(child(node, 'to'), ctx)))
-        for (let i = from; i <= to; i++) {
-          ctx.loopVar = String(i)
-          const r = this.execStackSync(statement(node, 'DO'), ctx, gen)
-          if (r === 'break' || r === 'restart') return r
-        }
-        return null
-      }
-      default: {
-        // 同步积木的副作用会在 execBlock 返回 Promise 之前执行完；
-        // 带等待的积木则在这里“启动后忽略”，无法阻塞调用方取值。
-        const result = this.execBlock(node, ctx, gen)
-        if (result && typeof result.then === 'function') result.catch(() => {})
-        return null
-      }
-    }
+  containsCallReturn(node) {
+    if (!node) return false
+    if (node.type === 'procedures_2_callreturn') return true
+    const inputs = node.inputs
+    if (!inputs) return false
+    return Object.values(inputs).some((input) => this.containsCallReturn(input))
   }
 
-  /* ------------------------------ 取值 ------------------------------ */
+  async resolveCallReturns(node, ctx) {
+    if (!node) return node
+    if (node.type === 'procedures_2_callreturn') {
+      return { __resolvedValue: true, value: await this.callProcedureValue(node, ctx) }
+    }
+    const inputs = node.inputs
+    if (!inputs) return node
+    const resolved = {}
+    let changed = false
+    for (const key of Object.keys(inputs)) {
+      const input = inputs[key]
+      if (input && this.containsCallReturn(input)) {
+        resolved[key] = await this.resolveCallReturns(input, ctx)
+        changed = true
+      } else {
+        resolved[key] = input
+      }
+    }
+    return changed ? { ...node, inputs: resolved } : node
+  }
 
   evalValue(node, ctx) {
     if (!node) return 0
+    if (node.__resolvedValue) return node.value
     const type = node.type
     switch (type) {
       case 'math_number':
       case 'math_number_not_allow_text':
+      case 'math_number_with_dial':
+      case 'color_size_slider':
         return num(field(node, 'NUM', field(node, 'TEXT', 0)))
       case 'text':
       case 'multiline_text':
@@ -1318,8 +1335,18 @@ export class RuntimeEngine {
       }
       case 'logic_negate':
         return !bool(this.evalValue(child(node, 'logic'), ctx))
-      case 'text_join':
+      case 'text_join': {
+        let text = ''
+        let joined = false
+        for (let i = 0; i < 20; i++) {
+          const item = child(node, 'ADD' + i)
+          if (!item) continue
+          joined = true
+          text += str(this.evalValue(item, ctx))
+        }
+        if (joined) return text
         return str(this.evalValue(child(node, 'A'), ctx)) + str(this.evalValue(child(node, 'B'), ctx))
+      }
       case 'text_length':
         return str(this.evalValue(child(node, 'text'), ctx)).length
       case 'text_contain':
@@ -1395,6 +1422,12 @@ export class RuntimeEngine {
         return idx < 0 ? 0 : idx + 1
       }
       case 'temporary_list': {
+        const items = []
+        for (let i = 0; i < 20; i++) {
+          const item = child(node, 'ITEM' + i)
+          if (item) items.push(this.evalValue(item, ctx))
+        }
+        if (items.length) return items
         const list = this.evalValue(child(node, 'list'), ctx)
         return Array.isArray(list) ? [...list] : []
       }
@@ -1490,6 +1523,7 @@ export class RuntimeEngine {
       case 'broadcast_input':
         return field(node, 'message', 'Hi')
       case 'get_play_audio':
+      case 'get_stop_audio':
         return field(node, 'audio_id', 'all_audio')
       case 'received_broadcast':
         return !!this.lastBroadcast && this.lastBroadcast === this.readMessage(node)
@@ -1515,8 +1549,18 @@ export class RuntimeEngine {
         const clone = this.findClone(sourceId, index)
         return this.cloneProperty(clone, field(node, 'attribute', 'style_index'))
       }
-      case 'traverse_number_value':
+      case 'traverse_number_param':
+      case 'traverse_number_value': {
+        const name = field(node, 'TEXT', 'i') || 'i'
+        if (
+          ctx &&
+          ctx.loopVars &&
+          Object.prototype.hasOwnProperty.call(ctx.loopVars, name)
+        ) {
+          return num(ctx.loopVars[name], 0)
+        }
         return num(ctx && ctx.loopVar, 0)
+      }
       case 'self_listen_value':
       case 'self_listen_param':
         return ctx && ctx.messageParam !== undefined ? ctx.messageParam : 0
@@ -1529,9 +1573,6 @@ export class RuntimeEngine {
         return 0
       }
       default:
-        if (type && type.indexOf('procedures_2_call') === 0) {
-          return this.callProcedureValue(node, ctx)
-        }
         return 0
     }
   }
@@ -1830,12 +1871,22 @@ export class RuntimeEngine {
   keyDown(keyCode) {
     this.keys.add(String(keyCode))
     this.keyHandlers
-      .filter((h) => String(h.key) === String(keyCode) || h.key === 'any')
+      .filter(
+        (h) =>
+          (h.type || 'down') === 'down' &&
+          (String(h.key) === String(keyCode) || h.key === 'any')
+      )
       .forEach((h) => this.spawn(h.node, { actor: h.actor }))
   }
 
   keyUp(keyCode) {
     this.keys.delete(String(keyCode))
+    this.keyHandlers
+      .filter(
+        (h) =>
+          h.type === 'up' && (String(h.key) === String(keyCode) || h.key === 'any')
+      )
+      .forEach((h) => this.spawn(h.node, { actor: h.actor }))
   }
 
   playAudio(id, wait, gen) {
@@ -1843,7 +1894,6 @@ export class RuntimeEngine {
     if (!audio || !audio.url) return Promise.resolve()
     try {
       const el = new Audio(audio.url)
-      el.volume = this.volume === undefined ? 1 : this.volume
       el.play().catch(() => {})
       if (!wait) return Promise.resolve()
       return new Promise((resolve) => {
@@ -1915,51 +1965,64 @@ export class RuntimeEngine {
     )
   }
 
-  procedureArgs(node, ctx, proc) {
+  async procedureArgs(node, ctx, proc) {
     const values = {}
     const params = ((proc && proc.params) || []).filter(
       (param) => param && param.type !== 'Label' && param.type !== 'Icon'
     )
-    params.forEach((param, index) => {
-      // KittenN 调用块的参数输入名是参数 id，旧文件可能是 ARG0 / PARAMS0
-      const value = this.evalValue(
+    for (let index = 0; index < params.length; index++) {
+      const param = params[index]
+      // KittenN 调用块的参数输入名是参数 id，旧文件可能是 ARG0 / PARAMS0；
+      // Custom 参数是调用块上的下拉字段，直接读取字段值。
+      const valueNode =
         (param.id && child(node, param.id)) ||
-          child(node, 'ARG' + index) ||
-          child(node, 'PARAMS' + index),
-        ctx
-      )
+        child(node, 'ARG' + index) ||
+        child(node, 'PARAMS' + index)
+      let value
+      if (valueNode) {
+        value = await this.evalValueAsync(valueNode, ctx)
+      } else if (param.id && node.fields && node.fields[param.id] !== undefined) {
+        value = node.fields[param.id]
+      } else if (param.default_value !== undefined && param.default_value !== '') {
+        value =
+          param.type === 'Boolean'
+            ? param.default_value === 'true'
+            : param.default_value
+      } else {
+        value = 0
+      }
       if (param.id) values[param.id] = value
       if (param.name) values[param.name] = value
-    })
+    }
     return values
   }
 
-  callProcedure(node, ctx, gen) {
+  async callProcedure(node, ctx, gen) {
     const name = field(node, 'NAME', '')
     const def = this.findProcedure(name)
-    if (!def) return Promise.resolve()
+    if (!def) return
     const proc = this.findProcedureEntry(name)
-    const params = this.procedureArgs(node, ctx, proc)
+    const params = await this.procedureArgs(node, ctx, proc)
     const callCtx = { ...ctx, params: { ...(ctx.params || {}), ...params } }
-    return this.execStack(statement(def, 'STACK'), callCtx, gen).then(
-      () => undefined,
-      (error) => {
-        if (error && typeof error === 'object' && '__return' in error) return undefined
-        throw error
-      }
-    )
+    try {
+      await this.execStack(statement(def, 'STACK'), callCtx, gen)
+    } catch (error) {
+      if (error && typeof error === 'object' && '__return' in error) return
+      throw error
+    }
   }
 
-  callProcedureValue(node, ctx) {
+  async callProcedureValue(node, ctx) {
     const name = field(node, 'NAME', '')
     const def = this.findProcedure(name)
     if (!def) return 0
     const proc = this.findProcedureEntry(name)
-    const params = this.procedureArgs(node, ctx, proc)
+    const params = await this.procedureArgs(node, ctx, proc)
     const callCtx = { ...ctx, params: { ...(ctx.params || {}), ...params } }
+    const gen = this.generation
     try {
-      // 先执行函数体里 return 之前的语句（变量赋值、列表操作等），再取出返回值
-      this.execStackSync(statement(def, 'STACK'), callCtx, this.generation)
+      // 完整执行函数体（内部会 await 等待/动画），return 时抛出 __return
+      await this.execStack(statement(def, 'STACK'), callCtx, gen)
     } catch (e) {
       if (e && typeof e === 'object' && '__return' in e) return e.__return
       throw e
