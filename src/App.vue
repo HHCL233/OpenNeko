@@ -1,7 +1,7 @@
 <template>
   <a-layout class="kn-app">
     <ProjectHeader />
-    <a-layout class="kn-body">
+    <a-layout class="kn-body" :class="{ 'ai-locked': store.aiLock.active }">
       <div class="kn-left" :style="{ width: leftWidth + 'px' }">
         <StagePanel />
         <SpritePanel />
@@ -11,15 +11,32 @@
         :class="{ active: resizing }"
         @pointerdown="startResize"
       ></div>
-      <a-layout-content class="editor-content">
+      <a-layout-content ref="editorContentRef" class="editor-content">
         <Workspace />
         <Search />
         <Toolbox />
         <Zoombox />
         <Trashcan />
+        <Transition name="ai-lock">
+          <div
+            v-if="store.aiLock.active"
+            ref="lockOverlayRef"
+            class="kn-ai-lock-overlay"
+            tabindex="-1"
+            @keydown.stop.prevent
+          >
+            <div class="kn-ai-lock-pill">
+              <icon-lock />
+              <span>{{ store.aiLock.label || 'AI 正在编辑，暂时无法手动编辑' }}</span>
+            </div>
+          </div>
+        </Transition>
       </a-layout-content>
       <Transition name="codespace-panel">
         <Codespace v-show="store.hasLayoutSider" />
+      </Transition>
+      <Transition name="codespace-panel">
+        <AiAgent v-if="aiPanelOpen" />
       </Transition>
     </a-layout>
   </a-layout>
@@ -35,9 +52,11 @@ import './theme/codemao.theme'
 import './theme/codemao.renderer'
 import './theme/pop.less'
 
+import { IconLock } from '@arco-design/web-vue/es/icon'
 import * as Blockly from 'blockly'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import AiAgent from './components/AiAgent.vue'
 import Codespace from './components/Codespace.vue'
 import Dialog from './components/Dialog.vue'
 import FunctionEditor from './components/FunctionEditor.vue'
@@ -50,6 +69,7 @@ import Toolbox from './components/Toolbox.vue'
 import Trashcan from './components/Trashcan.vue'
 import Workspace from './components/Workspace.vue'
 import Zoombox from './components/Zoombox.vue'
+import { aiPanelOpen } from './store/ai'
 import { useStore } from './store/store'
 
 let usedLayoutSider = void 0
@@ -72,10 +92,13 @@ function initialLeftWidth() {
 }
 
 const leftWidth = ref(initialLeftWidth())
+const lockOverlayRef = ref(null)
+const editorContentRef = ref(null)
 const resizing = ref(false)
 let dragStartX = 0
 let dragStartWidth = 0
 let resizeFrame = 0
+let editorResizeObserver = null
 
 function scheduleWorkspaceResize() {
   if (resizeFrame) return
@@ -119,6 +142,15 @@ function resizeWorkspace() {
 
 onMounted(() => {
   watch(
+    () => store.aiLock.active,
+    (active) => {
+      if (!active) return
+      nextTick(() => {
+        if (lockOverlayRef.value) lockOverlayRef.value.focus()
+      })
+    }
+  )
+  watch(
     store.$state,
     (state) => {
       if (state.hasLayoutSider !== usedLayoutSider) {
@@ -128,6 +160,22 @@ onMounted(() => {
     },
     { deep: true }
   )
+  // AI 侧边栏开关会改变编辑区宽度，需同步 Blockly 工作区与舞台尺寸
+  watch(aiPanelOpen, () => {
+    resizeWorkspace()
+  })
+  const editorEl =
+    editorContentRef.value && (editorContentRef.value.$el || editorContentRef.value)
+  if (
+    typeof ResizeObserver !== 'undefined' &&
+    editorEl &&
+    editorEl instanceof Element
+  ) {
+    editorResizeObserver = new ResizeObserver(() => {
+      scheduleWorkspaceResize()
+    })
+    editorResizeObserver.observe(editorEl)
+  }
   resizeWorkspace()
 })
 
@@ -135,6 +183,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointermove', handleResizeMove)
   window.removeEventListener('pointerup', stopResize)
   if (resizeFrame) cancelAnimationFrame(resizeFrame)
+  if (editorResizeObserver) editorResizeObserver.disconnect()
+  editorResizeObserver = null
 })
 </script>
 
@@ -209,6 +259,58 @@ body::-webkit-scrollbar {
   flex: 1;
 
   min-width: 0;
+}
+
+.kn-body.ai-locked {
+  .kn-left,
+  .kn-splitter {
+    pointer-events: none;
+    user-select: none;
+  }
+}
+
+.kn-ai-lock-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+
+  cursor: not-allowed;
+  outline: none;
+  background: rgba(var(--primary-6), 0.04);
+}
+
+.kn-ai-lock-pill {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+
+  display: flex;
+  gap: 8px;
+  align-items: center;
+
+  padding: 8px 14px;
+
+  font-size: 13px;
+  color: var(--color-text-1);
+  white-space: nowrap;
+
+  background: var(--color-bg-popup);
+  border: 1px solid rgb(var(--primary-4));
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+
+  pointer-events: none;
+}
+
+.ai-lock-enter-active,
+.ai-lock-leave-active {
+  transition: opacity 0.15s ease;
+}
+
+.ai-lock-enter-from,
+.ai-lock-leave-to {
+  opacity: 0;
 }
 
 .codespace-panel-enter-active,

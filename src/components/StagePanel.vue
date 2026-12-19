@@ -19,7 +19,7 @@
           </a-button>
         </a-tooltip>
         <a-tooltip content="全屏预览">
-          <a-button type="text" size="mini" @click="handleFullscreen">
+          <a-button type="text" size="mini" @click="openPreview">
             <template #icon><icon-fullscreen /></template>
           </a-button>
         </a-tooltip>
@@ -28,11 +28,11 @@
     <div ref="wrapRef" class="stage-wrap">
       <canvas
         ref="canvasRef"
-        @pointerdown="handlePointerDown"
-        @pointermove="handlePointerMove"
+        @pointerdown="handlePointerDown($event, 'main')"
+        @pointermove="handlePointerMove($event, 'main')"
         @pointerup="handlePointerUp"
         @pointercancel="handlePointerUp"
-        @pointerleave="handlePointerLeave"
+        @pointerleave="handlePointerLeave('main')"
       ></canvas>
       <div v-if="officialPlayerSrc" class="official-player-overlay">
         <iframe
@@ -48,12 +48,42 @@
         {{ orientationLabel }} · {{ project.stageSize.width }} × {{ project.stageSize.height }}
       </span>
     </div>
+    <a-modal
+      v-model:visible="previewVisible"
+      :title="sceneName"
+      :width="previewModalWidth"
+      :footer="false"
+      centered
+    >
+      <div
+        class="stage-preview-wrap"
+        :style="{ width: previewSize.width + 'px', height: previewSize.height + 'px' }"
+      >
+        <canvas
+          v-show="!officialPlayerSrc"
+          ref="previewCanvasRef"
+          @pointerdown="handlePointerDown($event, 'preview')"
+          @pointermove="handlePointerMove($event, 'preview')"
+          @pointerup="handlePointerUp"
+          @pointercancel="handlePointerUp"
+          @pointerleave="handlePointerLeave('preview')"
+        ></canvas>
+        <div v-if="previewVisible && officialPlayerSrc" class="preview-player-overlay">
+          <iframe
+            ref="previewPlayerFrameRef"
+            :src="officialPlayerSrc"
+            title="官方播放器"
+            allow="autoplay; fullscreen; clipboard-read; clipboard-write; encrypted-media; microphone; camera; midi; accelerometer; gyroscope; magnetometer; vr; picture-in-picture; bluetooth"
+          ></iframe>
+        </div>
+      </div>
+    </a-modal>
   </div>
 </template>
 
 <script setup>
 import { IconFullscreen, IconPause, IconPlayArrow, IconSwap } from '@arco-design/web-vue/es/icon'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { exportProject } from '../kitten/model'
 import { playerMode } from '../store/player'
@@ -68,12 +98,29 @@ const isOfficialPlayer = computed(() => playerMode.value === 'official')
 const officialPlayerSrc = ref('')
 const officialPlayerFrameRef = ref()
 let officialPlayerBlobUrl = ''
-let officialPlayerTimer = 0
+let officialPlayerStopAutoPlay = null
+let previewPlayerStopAutoPlay = null
+
+/** 同源 iframe：等官方播放器加载完作品后自动点击它的开始按钮，实现一键播放。 */
+function createAutoPlay(getFrame) {
+  let attempts = 0
+  const timer = setInterval(() => {
+    attempts += 1
+    const start = getFrame()?.contentDocument?.querySelector('[class*="CoverMask_start"]')
+    if (start) {
+      start.click()
+      clearInterval(timer)
+    } else if (attempts >= 150) {
+      clearInterval(timer)
+    }
+  }, 100)
+  return () => clearInterval(timer)
+}
 
 function stopOfficialPlayer() {
-  if (officialPlayerTimer) {
-    clearInterval(officialPlayerTimer)
-    officialPlayerTimer = 0
+  if (officialPlayerStopAutoPlay) {
+    officialPlayerStopAutoPlay()
+    officialPlayerStopAutoPlay = null
   }
   if (!officialPlayerSrc.value && !officialPlayerBlobUrl) return
   officialPlayerSrc.value = ''
@@ -83,23 +130,21 @@ function stopOfficialPlayer() {
   }
 }
 
-/** 同源 iframe：等官方播放器加载完作品后自动点击它的开始按钮，实现一键播放。 */
 function startOfficialPlayerAutoPlay() {
-  if (officialPlayerTimer) clearInterval(officialPlayerTimer)
-  let attempts = 0
-  officialPlayerTimer = setInterval(() => {
-    attempts += 1
-    const frame = officialPlayerFrameRef.value
-    const start = frame?.contentDocument?.querySelector('[class*="CoverMask_start"]')
-    if (start) {
-      start.click()
-      clearInterval(officialPlayerTimer)
-      officialPlayerTimer = 0
-    } else if (attempts >= 150) {
-      clearInterval(officialPlayerTimer)
-      officialPlayerTimer = 0
-    }
-  }, 100)
+  if (officialPlayerStopAutoPlay) officialPlayerStopAutoPlay()
+  officialPlayerStopAutoPlay = createAutoPlay(() => officialPlayerFrameRef.value)
+}
+
+function stopPreviewPlayerAutoPlay() {
+  if (previewPlayerStopAutoPlay) {
+    previewPlayerStopAutoPlay()
+    previewPlayerStopAutoPlay = null
+  }
+}
+
+function startPreviewPlayerAutoPlay() {
+  stopPreviewPlayerAutoPlay()
+  previewPlayerStopAutoPlay = createAutoPlay(() => previewPlayerFrameRef.value)
 }
 
 function toggleOfficialPlayer() {
@@ -132,7 +177,10 @@ function loadImage(url) {
   img.crossOrigin = 'anonymous'
   img.src = url
   imageCache.set(url, img)
-  img.onload = () => render()
+  img.onload = () => {
+    render()
+    renderPreview()
+  }
   return img
 }
 
@@ -169,29 +217,44 @@ function resize() {
   render()
 }
 
-function stageToScreen(x, y) {
-  const { width, height } = display.value
+function stageToDisplay(x, y, width, height) {
   return {
     x: width / 2 + (x / project.value.stageSize.width) * width,
     y: height / 2 - (y / project.value.stageSize.height) * height
   }
 }
 
-function displayPointFromEvent(event) {
-  const canvas = canvasRef.value
+function stageToScreen(x, y, width, height) {
+  return stageToDisplay(x, y, width, height)
+}
+
+function displayPointFromEvent(event, canvas, width, height) {
   const rect = canvas.getBoundingClientRect()
   return {
-    x: ((event.clientX - rect.left) / rect.width) * display.value.width,
-    y: ((event.clientY - rect.top) / rect.height) * display.value.height
+    x: ((event.clientX - rect.left) / rect.width) * width,
+    y: ((event.clientY - rect.top) / rect.height) * height
   }
 }
 
-function displayToStage(point) {
+function displayToStage(point, width, height) {
   return {
-    x: ((point.x - display.value.width / 2) / display.value.width) *
-      project.value.stageSize.width,
-    y: ((display.value.height / 2 - point.y) / display.value.height) *
-      project.value.stageSize.height
+    x: ((point.x - width / 2) / width) * project.value.stageSize.width,
+    y: ((height / 2 - point.y) / height) * project.value.stageSize.height
+  }
+}
+
+function currentView(target) {
+  if (target === 'preview') {
+    return {
+      canvas: previewCanvasRef.value,
+      width: previewSize.value.width,
+      height: previewSize.value.height
+    }
+  }
+  return {
+    canvas: canvasRef.value,
+    width: display.value.width,
+    height: display.value.height
   }
 }
 
@@ -228,8 +291,8 @@ function actorBox(state, sxScale) {
   return { img: null, width: size, height: size }
 }
 
-function sxScale() {
-  return display.value.width / project.value.stageSize.width
+function sxScale(width) {
+  return width / project.value.stageSize.width
 }
 
 function selectionControlState() {
@@ -241,9 +304,9 @@ function selectionControlState() {
   return state && state.visible ? state : null
 }
 
-function selectionHandleAt(state, point) {
-  const box = actorBox(state, sxScale())
-  const center = stageToScreen(state.x, state.y)
+function selectionHandleAt(state, point, width, height) {
+  const box = actorBox(state, sxScale(width))
+  const center = stageToScreen(state.x, state.y, width, height)
   const rad = ((state.rotation || 0) * Math.PI) / 180
   const cos = Math.cos(rad)
   const sin = Math.sin(rad)
@@ -292,11 +355,11 @@ function drawBackdrop(ctx, styleId, width, height) {
   }
 }
 
-function drawActorStates(ctx, states, sxScale, interactive) {
+function drawActorStates(ctx, states, sxScale, interactive, width, height) {
   states.forEach((state) => {
     if (!state || state.id === undefined || !state.visible) return
     const { img, width: boxW, height: boxH } = actorBox(state, sxScale)
-    const p = stageToScreen(state.x, state.y)
+    const p = stageToDisplay(state.x, state.y, width, height)
     const scale = ((state.scale === undefined ? 100 : state.scale) / 100) * sxScale
     ctx.save()
     ctx.translate(p.x, p.y)
@@ -360,17 +423,14 @@ function drawActorStates(ctx, states, sxScale, interactive) {
   })
 }
 
-function render() {
-  const canvas = canvasRef.value
+function paintStage(canvas, width, height, ratio, interactive) {
   if (!canvas) return
-  const { width, height } = display.value
-  const ratio = dpr.value
   if (canvas.width !== width * ratio || canvas.height !== height * ratio) {
     canvas.width = width * ratio
     canvas.height = height * ratio
-    canvas.style.width = width + 'px'
-    canvas.style.height = height + 'px'
   }
+  canvas.style.width = width + 'px'
+  canvas.style.height = height + 'px'
   const ctx = canvas.getContext('2d')
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
   ctx.clearRect(0, 0, width, height)
@@ -381,7 +441,11 @@ function render() {
   const states = actorIds()
     .map((id) => actorState(id))
     .filter(Boolean)
-  drawActorStates(ctx, states, sxScale, true)
+  drawActorStates(ctx, states, sxScale, interactive, width, height)
+}
+
+function render() {
+  paintStage(canvasRef.value, display.value.width, display.value.height, dpr.value, true)
 }
 
 function hitTest(stagePoint) {
@@ -411,18 +475,19 @@ function hitTest(stagePoint) {
 let dragging = null
 let transformGesture = null
 let activePointerId = null
+let activeCanvas = null
 
 function normalizeRotation(deg) {
   const value = ((((deg + 180) % 360) + 360) % 360) - 180
   return Math.round(value * 10) / 10
 }
 
-function updateCursor(displayPoint) {
-  const canvas = canvasRef.value
+function updateCursor(displayPoint, view) {
+  const { canvas, width, height } = view
   if (!canvas) return
   const state = selectionControlState()
   if (state) {
-    const handle = selectionHandleAt(state, displayPoint)
+    const handle = selectionHandleAt(state, displayPoint, width, height)
     if (handle === 'rotate') {
       canvas.style.cursor = 'grab'
       return
@@ -432,23 +497,25 @@ function updateCursor(displayPoint) {
       return
     }
   }
-  const point = displayToStage(displayPoint)
+  const point = displayToStage(displayPoint, width, height)
   canvas.style.cursor = hitTest(point) ? 'move' : 'default'
 }
 
-function handlePointerDown(event) {
-  const canvas = canvasRef.value
+function handlePointerDown(event, target) {
+  const view = currentView(target)
+  const { canvas, width, height } = view
   if (canvas && event.pointerId !== undefined) {
     activePointerId = event.pointerId
+    activeCanvas = canvas
     if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId)
   }
-  const displayPoint = displayPointFromEvent(event)
-  const point = displayToStage(displayPoint)
+  const displayPoint = displayPointFromEvent(event, canvas, width, height)
+  const point = displayToStage(displayPoint, width, height)
   const controlState = selectionControlState()
   if (controlState) {
-    const handle = selectionHandleAt(controlState, displayPoint)
+    const handle = selectionHandleAt(controlState, displayPoint, width, height)
     if (handle) {
-      const center = stageToScreen(controlState.x, controlState.y)
+      const center = stageToScreen(controlState.x, controlState.y, width, height)
       if (handle === 'rotate') {
         transformGesture = {
           mode: 'rotate',
@@ -457,7 +524,7 @@ function handlePointerDown(event) {
           lastAngle: Math.atan2(displayPoint.y - center.y, displayPoint.x - center.x),
           rotation: controlState.rotation || 0
         }
-        canvasRef.value.style.cursor = 'grabbing'
+        canvas.style.cursor = 'grabbing'
       } else {
         transformGesture = {
           mode: 'scale',
@@ -480,7 +547,7 @@ function handlePointerDown(event) {
         offsetX: point.x - data.position.x,
         offsetY: point.y - data.position.y
       }
-      canvasRef.value.style.cursor = 'move'
+      canvas.style.cursor = 'move'
     }
   } else {
     store.selectScene(project.value.scenes.currentSceneId)
@@ -511,10 +578,12 @@ function applyTransformGesture(displayPoint) {
   store.touchStage()
 }
 
-function handlePointerMove(event) {
+function handlePointerMove(event, target) {
   if (activePointerId !== null && event.pointerId !== activePointerId) return
-  const displayPoint = displayPointFromEvent(event)
-  const point = displayToStage(displayPoint)
+  const view = currentView(target)
+  const { canvas, width, height } = view
+  const displayPoint = displayPointFromEvent(event, canvas, width, height)
+  const point = displayToStage(displayPoint, width, height)
   if (transformGesture) {
     applyTransformGesture(displayPoint)
     return
@@ -528,14 +597,15 @@ function handlePointerMove(event) {
     }
     return
   }
-  updateCursor(displayPoint)
+  updateCursor(displayPoint, view)
 }
 
 function handlePointerUp(event) {
   if (event && activePointerId !== null && event.pointerId !== activePointerId) return
   const pointerId = activePointerId
   activePointerId = null
-  const canvas = canvasRef.value
+  const canvas = activeCanvas
+  activeCanvas = null
   if (pointerId !== null && canvas && canvas.hasPointerCapture && canvas.hasPointerCapture(pointerId)) {
     canvas.releasePointerCapture(pointerId)
   }
@@ -544,15 +614,67 @@ function handlePointerUp(event) {
   if (canvas) canvas.style.cursor = 'default'
 }
 
-function handlePointerLeave() {
+function handlePointerLeave(target) {
   if (activePointerId !== null) return
-  handlePointerUp()
+  const { canvas } = currentView(target)
+  if (canvas) canvas.style.cursor = 'default'
 }
 
-function handleFullscreen() {
-  const canvas = canvasRef.value
-  if (!canvas) return
-  if (canvas.requestFullscreen) canvas.requestFullscreen()
+const previewVisible = ref(false)
+const previewCanvasRef = ref()
+const previewPlayerFrameRef = ref()
+const previewSize = ref({ width: 240, height: 384 })
+const previewModalWidth = computed(() => previewSize.value.width + 48)
+
+function computePreviewSize() {
+  const stageW = project.value.stageSize.width
+  const stageH = project.value.stageSize.height
+  const maxW = Math.min(960, Math.max(200, window.innerWidth - 120))
+  const maxH = Math.max(200, window.innerHeight - 220)
+  const scale = Math.min(maxW / stageW, maxH / stageH)
+  previewSize.value = {
+    width: Math.max(80, Math.floor(stageW * scale)),
+    height: Math.max(80, Math.floor(stageH * scale))
+  }
+}
+
+function renderPreview() {
+  if (!previewVisible.value) return
+  paintStage(
+    previewCanvasRef.value,
+    previewSize.value.width,
+    previewSize.value.height,
+    window.devicePixelRatio || 1,
+    true
+  )
+}
+
+function openPreview() {
+  computePreviewSize()
+  previewVisible.value = true
+}
+
+function handlePreviewOpen() {
+  computePreviewSize()
+  nextTick(() => {
+    if (officialPlayerSrc.value) startPreviewPlayerAutoPlay()
+    renderPreview()
+  })
+}
+
+function handlePreviewClose() {
+  stopPreviewPlayerAutoPlay()
+}
+
+watch(previewVisible, (value) => {
+  if (value) handlePreviewOpen()
+  else handlePreviewClose()
+})
+
+function handleWindowResize() {
+  if (!previewVisible.value) return
+  computePreviewSize()
+  nextTick(() => requestAnimationFrame(renderPreview))
 }
 
 let resizeObserver = null
@@ -562,18 +684,34 @@ onMounted(() => {
   }
   resizeObserver = new ResizeObserver(() => resize())
   if (wrapRef.value) resizeObserver.observe(wrapRef.value)
+  window.addEventListener('resize', handleWindowResize)
   resize()
 })
 
 onBeforeUnmount(() => {
+  stopPreviewPlayerAutoPlay()
   stopOfficialPlayer()
   if (resizeObserver) resizeObserver.disconnect()
+  window.removeEventListener('resize', handleWindowResize)
+})
+
+watch(officialPlayerSrc, (value) => {
+  if (!previewVisible.value) return
+  if (!value) {
+    stopPreviewPlayerAutoPlay()
+    return
+  }
+  nextTick(() => {
+    startPreviewPlayerAutoPlay()
+    requestAnimationFrame(renderPreview)
+  })
 })
 
 watch(
   () => [store.stageVersion, store.project.stageSize, store.project.scenes.currentSceneId],
   () => {
     resize()
+    renderPreview()
   }
 )
 
@@ -665,6 +803,43 @@ watch(
   .stage-size {
     font-size: 12px;
     color: var(--color-text-3);
+  }
+}
+
+.stage-preview-wrap {
+  position: relative;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  margin: 0 auto;
+
+  canvas {
+    display: block;
+
+    border-radius: 8px;
+    touch-action: none;
+  }
+}
+
+.preview-player-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+
+  overflow: hidden;
+
+  background: #000;
+  border-radius: 8px;
+
+  iframe {
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    border: 0;
   }
 }
 </style>

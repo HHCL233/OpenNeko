@@ -93,6 +93,10 @@ function handleNameChange(value) {
 }
 
 function handleNew() {
+  if (store.aiLock.active) {
+    Message.warning('AI 正在编辑，请先停止或等待完成')
+    return
+  }
   if (!window.confirm('新建作品会清空当前编辑内容，确定继续吗？')) return
   store.resetProject()
 }
@@ -111,6 +115,10 @@ function handleSave() {
 }
 
 function handleOpen() {
+  if (store.aiLock.active) {
+    Message.warning('AI 正在编辑，请先停止或等待完成')
+    return
+  }
   const input = document.createElement('input')
   input.setAttribute('type', 'file')
   input.setAttribute('accept', '.bcmkn,.bcmkm,.json')

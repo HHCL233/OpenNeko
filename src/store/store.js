@@ -47,6 +47,51 @@ export const useStore = defineStore('main', () => {
   const stageVersion = ref(0)
   const toolkitVersion = ref(0)
 
+  // AI 正在编辑某个对象时锁定人工编辑；bypass 只在 AI 调用工具期间开启
+  const aiLock = reactive({
+    active: false,
+    type: '',
+    id: '',
+    label: '',
+    bypass: false,
+  })
+
+  function isAiLocked() {
+    return aiLock.active && !aiLock.bypass
+  }
+
+  function targetLockLabel(target = currentTarget.value) {
+    if (!target) return '当前对象'
+    if (target.type === 'actor') {
+      const actor = project.value.actors.actorsDict[target.id]
+      return `角色「${actor?.name || '角色'}」`
+    }
+    if (target.type === 'scene') {
+      const scene = project.value.scenes.scenesDict[target.id]
+      return `背景「${scene?.name || '背景'}」`
+    }
+    if (target.type === 'procedure') {
+      const proc = project.value.procedures.proceduresDict[target.id]
+      return `函数「${proc?.name || '函数'}」`
+    }
+    return '当前对象'
+  }
+
+  function lockAiTarget(target = currentTarget.value) {
+    aiLock.active = true
+    aiLock.type = target?.type || ''
+    aiLock.id = target?.id || ''
+    aiLock.label = `AI 正在编辑${targetLockLabel(target)}的积木，暂时无法手动编辑`
+  }
+
+  function unlockAiTarget() {
+    aiLock.active = false
+    aiLock.bypass = false
+    aiLock.type = ''
+    aiLock.id = ''
+    aiLock.label = ''
+  }
+
   const currentScene = computed(() => project.value.scenes.scenesDict[project.value.scenes.currentSceneId])
 
   const stageOrientation = computed(() =>
@@ -78,6 +123,7 @@ export const useStore = defineStore('main', () => {
 
   /** 切换舞台横竖屏，尺寸与 KittenN 保持一致。 */
   function setStageOrientation(orientation) {
+    if (isAiLocked()) return
     const size = orientation === 'landscape' ? STAGE_SIZES.landscape : STAGE_SIZES.portrait
     const current = project.value.stageSize
     if (current.width === size.width && current.height === size.height) return
@@ -111,6 +157,7 @@ export const useStore = defineStore('main', () => {
   }
 
   function selectActor(actorId) {
+    if (isAiLocked()) return false
     saveCurrentWorkspace()
     const actor = project.value.actors.actorsDict[actorId]
     if (!actor) return
@@ -121,9 +168,12 @@ export const useStore = defineStore('main', () => {
     setCurrentTarget(currentTarget.value)
     loadWorkspace()
     touchStage()
+    return true
   }
 
   function selectScene(sceneId) {
+    if (isAiLocked()) return false
+    if (!project.value.scenes.scenesDict[sceneId]) return false
     saveCurrentWorkspace()
     selectedSceneId.value = sceneId
     selectedActorId.value = null
@@ -133,12 +183,14 @@ export const useStore = defineStore('main', () => {
     setCurrentTarget(currentTarget.value)
     loadWorkspace()
     touchStage()
+    return true
   }
 
   /* ------------------------------ 屏幕管理 ------------------------------ */
 
   /** 新建屏幕（KittenN 中每个屏幕就是一个 scene）。 */
   function addScreen() {
+    if (isAiLocked()) return null
     saveCurrentWorkspace()
     const scene = createScene(project.value, '屏幕')
     selectScene(scene.id)
@@ -147,6 +199,7 @@ export const useStore = defineStore('main', () => {
   }
 
   function duplicateScreen(sceneId = project.value.scenes.currentSceneId) {
+    if (isAiLocked()) return null
     saveCurrentWorkspace()
     const scene = copyScene(project.value, sceneId)
     if (!scene) return null
@@ -156,6 +209,7 @@ export const useStore = defineStore('main', () => {
   }
 
   function deleteScreen(sceneId = project.value.scenes.currentSceneId) {
+    if (isAiLocked()) return false
     saveCurrentWorkspace()
     const wasCurrent = project.value.scenes.currentSceneId === sceneId
     const target = currentTarget.value
@@ -176,6 +230,7 @@ export const useStore = defineStore('main', () => {
   }
 
   function moveScreen(fromIndex, toIndex) {
+    if (isAiLocked()) return false
     const ok = reorderScreens(project.value, fromIndex, toIndex)
     if (ok) {
       saveCurrentWorkspace()
@@ -187,6 +242,7 @@ export const useStore = defineStore('main', () => {
   }
 
   function renameCurrentScreen(sceneId, name) {
+    if (isAiLocked()) return { ok: false, error: 'AI 正在编辑' }
     const result = renameScreen(project.value, sceneId, name)
     if (!result.ok) return result
     if (workspaceSvg.value) {
@@ -199,7 +255,8 @@ export const useStore = defineStore('main', () => {
   }
 
   function selectProcedure(procId) {
-    if (!project.value.procedures.proceduresDict[procId]) return
+    if (isAiLocked()) return false
+    if (!project.value.procedures.proceduresDict[procId]) return false
     saveCurrentWorkspace()
     selectedProcedureId.value = procId
     selectedActorId.value = null
@@ -208,6 +265,7 @@ export const useStore = defineStore('main', () => {
     setCurrentTarget(currentTarget.value)
     loadWorkspace()
     touchStage()
+    return true
   }
 
   function openCreateProcedureEditor() {
@@ -230,6 +288,7 @@ export const useStore = defineStore('main', () => {
 
   /** 新建函数：创建 proceduresDict 条目、切到函数工作区并放上定义积木。 */
   function createProcedure(config, legacyParamNames) {
+    if (isAiLocked()) return null
     saveCurrentWorkspace()
     let rawName = '函数1'
     let type = 'NORMAL'
@@ -307,6 +366,7 @@ export const useStore = defineStore('main', () => {
 
   /** 弹窗编辑函数：更新函数类型、参数与定义块，并刷新当前工作区。 */
   function updateProcedure(procId, config) {
+    if (isAiLocked()) return null
     const id = procId || selectedProcedureId.value
     if (!id) return null
     saveCurrentWorkspace()
@@ -343,6 +403,7 @@ export const useStore = defineStore('main', () => {
   }
 
   function selectTarget(target) {
+    if (isAiLocked()) return false
     if (target.type === 'actor') selectActor(target.id)
     else if (target.type === 'procedure') selectProcedure(target.id)
     else selectScene(target.id)
@@ -350,8 +411,9 @@ export const useStore = defineStore('main', () => {
 
   /** 删除函数：移除 proceduresDict 条目并切回角色/背景工作区。 */
   function deleteProcedure(procId) {
+    if (isAiLocked()) return false
     const dict = project.value.procedures.proceduresDict
-    if (!dict[procId]) return
+    if (!dict[procId]) return false
     const isCurrent = currentTarget.value.type === 'procedure' && currentTarget.value.id === procId
     delete dict[procId]
     if (isCurrent) {
@@ -423,6 +485,7 @@ export const useStore = defineStore('main', () => {
   }
 
   function replaceProject(next, { keepWorkspace = false } = {}) {
+    if (isAiLocked()) return false
     project.value = normalizeProject(next)
     setBlockContext(project.value)
     selectedProcedureId.value = null
@@ -443,6 +506,7 @@ export const useStore = defineStore('main', () => {
   }
 
   function resetProject(name) {
+    if (isAiLocked()) return false
     replaceProject(createProject(name))
   }
 
@@ -491,6 +555,9 @@ export const useStore = defineStore('main', () => {
     procedureEditor,
     stageVersion,
     toolkitVersion,
+    aiLock,
+    lockAiTarget,
+    unlockAiTarget,
     currentScene,
     stageOrientation,
     targetData,

@@ -19,6 +19,20 @@
       </a-tooltip>
     </a-space>
     <a-space>
+      <a-tooltip content="AI 助手" position="top" mini>
+        <a-button
+          type="text"
+          :class="{ 'is-active': aiPanelOpen }"
+          aria-label="AI 助手"
+          @click="handleAiPanel"
+        >
+          <template #icon>
+            <icon-robot />
+          </template>
+        </a-button>
+      </a-tooltip>
+    </a-space>
+    <a-space>
       <a-tooltip content="缩小" position="top" mini>
         <a-button type="text" @click="handleSmallerClick" aria-label="缩小">
           <template #icon>
@@ -43,9 +57,11 @@
 </template>
 
 <script setup>
+import { IconRobot } from '@arco-design/web-vue/es/icon'
 import { IconBigger, IconCleanup, IconCode, IconSmaller } from '@arco-iconbox/vue-boxy'
 import { onMounted, ref } from 'vue'
 
+import { aiPanelOpen } from '../store/ai'
 import { useStore } from '../store/store'
 
 const scale = ref()
@@ -57,6 +73,10 @@ function handleCleanUpClick() {
 
 function handleCodespace() {
   store.hasLayoutSider = !store.hasLayoutSider
+}
+
+function handleAiPanel() {
+  aiPanelOpen.value = !aiPanelOpen.value
 }
 
 function handleSmallerClick() {
@@ -123,6 +143,10 @@ onMounted(() => {
     > div:nth-child(2) > button {
       padding: 0 5px;
     }
+  }
+
+  .arco-btn-text.is-active > span {
+    color: rgb(var(--primary-6));
   }
 }
 

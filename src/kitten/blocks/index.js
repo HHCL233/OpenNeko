@@ -76,6 +76,11 @@ function buildArgs(args) {
 }
 
 const DEFINED = new Set()
+const BLOCK_TEXTS = {}
+
+export function getBlockTexts() {
+  return BLOCK_TEXTS
+}
 
 function splitRows(def) {
   const args = def.args || []
@@ -131,6 +136,9 @@ function toBlockJson(def) {
 }
 
 function define(defs) {
+  defs.forEach((d) => {
+    if (d && d.type && d.text) BLOCK_TEXTS[d.type] = d.text
+  })
   const fresh = defs.filter((d) => d && d.type && !DEFINED.has(d.type))
   fresh.forEach((d) => DEFINED.add(d.type))
   if (fresh.length) Blockly.defineBlocksWithJsonArray(fresh.map(toBlockJson))
