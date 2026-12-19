@@ -63,3 +63,9 @@ OpenNeko 是一个与 `.bcmkn` 作品格式互通的图形化编程编辑器，
   ```shell
   yarn lint
   ```
+
+# 贡献
+
+### 注意事项
+
+该仓库只处理 [Gitee](https://gitee.com/hhcl233/boxy/) 的 PR，如希望贡献请前往 Gitee。

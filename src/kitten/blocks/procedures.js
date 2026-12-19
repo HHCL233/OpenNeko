@@ -482,25 +482,27 @@ export function installProcedures() {
     init() {
       this.setStyle('function')
       this.appendDummyInput().appendField('返回')
-      this.appendValueInput('VALUE')
       this.setPreviousStatement(true)
       this.setNextStatement(false)
       this.setInputsInline(true)
       this.returnType_ = defaultReturnType()
-      configureReturnBlock(this, this.returnType_)
+      configureReturnBlock(this, this.returnType_, true)
     },
     setReturnType_(type) {
       configureReturnBlock(this, type)
     },
     mutationToDom() {
+      const type = this.returnType_ || defaultReturnType()
+      // 无返回值函数（NORMAL）的返回积木不带 mutation，KittenN 也不为它创建 VALUE 输入
+      if (type === 'NORMAL') return null
       const mutation = Blockly.utils.xml.createElement('mutation')
       mutation.setAttribute('items', '1')
-      mutation.setAttribute('type', this.returnType_ || defaultReturnType())
+      mutation.setAttribute('type', type)
       return mutation
     },
     domToMutation(xml) {
       if (!xml) return
-      configureReturnBlock(this, xml.getAttribute('type') || 'ROUND')
+      configureReturnBlock(this, xml.getAttribute('type') || 'NORMAL')
     },
   }
 
@@ -616,36 +618,44 @@ function currentProcedureType() {
 }
 
 function defaultReturnType() {
-  return currentProcedureType() === 'HEXAGONAL' ? 'HEXAGONAL' : 'ROUND'
+  return currentProcedureType()
 }
 
-function configureReturnBlock(block, type) {
-  const normalized = type === 'HEXAGONAL' ? 'HEXAGONAL' : 'ROUND'
+function configureReturnBlock(block, type, skipRender = false) {
+  const normalized = normalizeProcedureType(type)
   block.returnType_ = normalized
   Blockly.Events.disable()
   try {
-    let input = block.getInput('VALUE')
-    if (!input) input = block.appendValueInput('VALUE')
-    const target = input.connection ? input.connection.targetBlock() : null
-    const isShadowTarget = !target || (target.isShadow && target.isShadow())
-    if (isShadowTarget && input.setCheck) {
-      try {
-        input.setCheck(normalized === 'HEXAGONAL' ? 'Boolean' : null)
-      } catch (e) {
-        /* ignore */
+    const input = block.getInput('VALUE')
+    if (normalized === 'NORMAL') {
+      // 无返回值函数：返回积木只保留「返回」文字，不提供返回内容输入
+      if (input) block.removeInput('VALUE')
+    } else {
+      const valueInput = input || block.appendValueInput('VALUE')
+      const target = valueInput.connection ? valueInput.connection.targetBlock() : null
+      const isShadowTarget = !target || (target.isShadow && target.isShadow())
+      if (isShadowTarget && valueInput.setCheck) {
+        try {
+          valueInput.setCheck(normalized === 'HEXAGONAL' ? 'Boolean' : null)
+        } catch (e) {
+          /* ignore */
+        }
       }
-    }
-    if (input.connection && isShadowTarget) {
-      try {
-        input.connection.setShadowDom(Blockly.utils.xml.textToDom(returnShadowXml(normalized)))
-      } catch (e) {
-        /* ignore */
+      if (valueInput.connection && isShadowTarget) {
+        try {
+          valueInput.connection.setShadowDom(
+            Blockly.utils.xml.textToDom(returnShadowXml(normalized))
+          )
+        } catch (e) {
+          /* ignore */
+        }
       }
     }
   } finally {
     Blockly.Events.enable()
   }
-  if (block.rendered) block.render()
+  // init() 阶段 this.rendered 已为 true，此时提前 render 会让默认影子积木永久以 0 尺寸绘制
+  if (!skipRender && block.rendered) block.render()
 }
 
 /**
@@ -684,16 +694,15 @@ export function createFunctionBlock(workspace, name, paramList, procId, procType
   return proc
 }
 
-/** 新建输出类函数时，在函数体顶部放一个返回积木。 */
+/** 新建函数时，在函数体顶部放一个与函数类型匹配的返回积木（无返回值函数没有 VALUE 输入）。 */
 export function appendReturnBlock(workspace, defBlock, procType) {
   if (!workspace || !defBlock) return null
   const type = normalizeProcedureType(procType)
-  if (type === 'NORMAL') return null
   let block = null
   try {
     block = workspace.newBlock(RETURN_TYPE)
-    if (block.setReturnType_) block.setReturnType_(type)
     if (block.initSvg) block.initSvg()
+    if (block.setReturnType_) block.setReturnType_(type)
     if (block.render) block.render()
     const stack = defBlock.getInput('STACK')
     if (stack && stack.connection && block.previousConnection) {
@@ -845,11 +854,23 @@ function applyDefNode(proc, node) {
 
 /** 让返回积木的 mutation / 默认影子与函数返回类型保持一致。 */
 function syncReturnNodes(proc) {
-  const type = proc.type
+  const type = normalizeProcedureType(proc.type)
   ;(proc.nekoBlockJsonList || []).forEach((node) =>
     walkNodes(node, (item) => {
       if (!item || item.type !== RETURN_TYPE) return
-      if (type === 'NORMAL') return
+      if (type === 'NORMAL') {
+        // 无返回值函数：返回积木不带 mutation，也不带返回内容输入/影子
+        delete item.mutation
+        if (item.inputs) {
+          delete item.inputs.VALUE
+          if (!Object.keys(item.inputs).length) delete item.inputs
+        }
+        if (item.shadows) {
+          delete item.shadows.VALUE
+          if (!Object.keys(item.shadows).length) delete item.shadows
+        }
+        return
+      }
       item.mutation = `<mutation items="1" type="${type}"></mutation>`
       const realValue =
         item.inputs && item.inputs.VALUE && !item.inputs.VALUE.is_shadow

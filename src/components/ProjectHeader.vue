@@ -26,22 +26,59 @@
       <a-button type="text" size="small" @click="settingsRef?.handleClick()">
         <template #icon><icon-settings /></template>
       </a-button>
+      <a-button type="text" size="small" title="关于" @click="aboutVisible = true">
+        <template #icon><icon-info-circle /></template>
+      </a-button>
     </div>
   </header>
   <Settings ref="settingsRef" />
+  <a-modal v-model:visible="aboutVisible" width="420px" :footer="false" title="关于">
+    <div class="kn-about">
+      <img class="kn-about-logo" alt="OpenNeko" src="../assets/openneko.png" />
+      <div class="kn-about-name">OpenNeko</div>
+      <div class="kn-about-version">版本 {{ appVersion }}</div>
+      <div class="kn-about-rows">
+        <div class="kn-about-row">
+          <span>积木引擎</span>
+          <span>Blockly 13.5.1</span>
+        </div>
+        <div class="kn-about-row">
+          <span>界面框架</span>
+          <span>Vue 3 · Arco Design</span>
+        </div>
+        <div class="kn-about-row">
+          <span>开源协议</span>
+          <span>Apache-2.0</span>
+        </div>
+        <div class="kn-about-row">
+          <span>特别感谢</span>
+          <a href="https://gitee.com/cocotais/boxy" target="_blank" rel="noopener noreferrer">Boxy</a>
+        </div>
+      </div>
+      <p class="kn-about-note">本工具为第三方开源项目，与 KittenN 官方无关。</p>
+    </div>
+  </a-modal>
 </template>
 
 <script setup>
 import { Message } from '@arco-design/web-vue'
-import { IconFile, IconFolder, IconSave, IconSettings } from '@arco-design/web-vue/es/icon'
+import {
+  IconFile,
+  IconFolder,
+  IconInfoCircle,
+  IconSave,
+  IconSettings,
+} from '@arco-design/web-vue/es/icon'
 import { ref, watch } from 'vue'
 
+import { version as appVersion } from '../../package.json'
 import { exportProject } from '../kitten/model'
 import { useStore } from '../store/store'
 import Settings from './Settings.vue'
 
 const store = useStore()
 const settingsRef = ref()
+const aboutVisible = ref(false)
 const projectName = ref(store.project.projectName)
 
 watch(
@@ -134,5 +171,73 @@ function handleOpen() {
   display: flex;
   gap: 6px;
   align-items: center;
+}
+
+.kn-about {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0 4px;
+  color: var(--color-text-1);
+  text-align: center;
+
+  .kn-about-logo {
+    width: 64px;
+    height: 64px;
+    border-radius: 16px;
+  }
+
+  .kn-about-name {
+    margin-top: 12px;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 28px;
+  }
+
+  .kn-about-version {
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--color-text-3);
+  }
+
+  .kn-about-rows {
+    width: 100%;
+    margin-top: 16px;
+    padding: 4px 12px;
+    box-sizing: border-box;
+    background: var(--color-fill-2);
+    border-radius: var(--border-radius-medium);
+  }
+
+  .kn-about-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    font-size: 13px;
+
+    span:first-child {
+      color: var(--color-text-3);
+    }
+
+    span:last-child {
+      color: var(--color-text-1);
+    }
+
+    a {
+      color: rgb(var(--primary-6));
+      text-decoration: none;
+
+      &:hover {
+        color: rgb(var(--primary-5));
+        text-decoration: underline;
+      }
+    }
+  }
+
+  .kn-about-note {
+    margin: 12px 0 0;
+    font-size: 12px;
+    color: var(--color-text-4);
+  }
 }
 </style>

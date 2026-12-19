@@ -158,7 +158,6 @@ function buildToolbox() {
     target && target.type === 'procedure'
       ? store.project.procedures.proceduresDict[target.id]
       : null
-  const isOutputProc = !!proc && (proc.type === 'ROUND' || proc.type === 'HEXAGONAL')
   const procedureList = Object.values(store.project.procedures.proceduresDict || {})
   return {
     ...toolboxConfig,
@@ -172,7 +171,7 @@ function buildToolbox() {
             if (blockxml) entries.push({ kind: 'block', blockxml })
           })
         }
-        if (isOutputProc) {
+        if (proc) {
           entries.push({ kind: 'sep', gap: '24' })
           entries.push({ kind: 'block', type: RETURN_TYPE })
         }

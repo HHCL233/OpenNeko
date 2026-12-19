@@ -383,6 +383,7 @@ const DEF_TYPE = 'procedures_2_defnoreturn'
 const DEF_RETURN_TYPE = 'procedures_2_defreturn'
 const CALL_NORETURN = 'procedures_2_callnoreturn'
 const CALL_RETURN = 'procedures_2_callreturn'
+const RETURN_TYPE = 'procedures_2_return_value'
 const PARAM_REF = 'procedures_2_parameter'
 const STABLE_PARAM = 'procedures_2_stable_parameter'
 
@@ -594,6 +595,68 @@ function normalizeCallNode(item, proc) {
   item.mutation = callMutation(proc)
 }
 
+/** 返回积木与函数返回类型对齐：NORMAL 无 VALUE 输入，ROUND/HEXAGONAL 带 mutation 与默认影子。 */
+function normalizeReturnNodes(proc) {
+  const type = normalizeProcedureType(proc.type)
+  ;(proc.nekoBlockJsonList || []).forEach((node) =>
+    walkBlocks(node, (item) => {
+      if (!item || item.type !== RETURN_TYPE) return
+      if (type === 'NORMAL') {
+        delete item.mutation
+        if (item.inputs) {
+          delete item.inputs.VALUE
+          if (!Object.keys(item.inputs).length) delete item.inputs
+        }
+        if (item.shadows) {
+          delete item.shadows.VALUE
+          if (!Object.keys(item.shadows).length) delete item.shadows
+        }
+        return
+      }
+      item.mutation = `<mutation items="1" type="${type}"></mutation>`
+      const realValue = item.inputs && item.inputs.VALUE && !item.inputs.VALUE.is_shadow
+      if (realValue) return
+      const oldValue = (item.inputs && item.inputs.VALUE) || {}
+      const oldFields = oldValue.fields || {}
+      const oldId = oldValue.id || uid(20)
+      item.shadows = item.shadows || {}
+      item.inputs = item.inputs || {}
+      if (type === 'HEXAGONAL') {
+        const value = oldFields.VALUE === 'true' ? 'true' : 'false'
+        item.shadows.VALUE = `<shadow type="procedure_boolean"><field name="VALUE">${value}</field></shadow>`
+        item.inputs.VALUE = {
+          type: 'procedure_boolean',
+          id: oldId,
+          location: [0, 0],
+          shield: false,
+          shadows: {},
+          fields: { VALUE: value },
+          is_output: true,
+          is_shadow: true,
+          parent_id: item.id,
+        }
+      } else {
+        const num =
+          oldFields.NUM !== undefined && Number.isFinite(Number(oldFields.NUM))
+            ? String(oldFields.NUM)
+            : '0'
+        item.shadows.VALUE = `<shadow type="math_number"><field name="NUM">${escapeXml(num)}</field></shadow>`
+        item.inputs.VALUE = {
+          type: 'math_number',
+          id: oldId,
+          location: [0, 0],
+          shield: false,
+          shadows: {},
+          fields: { NUM: num },
+          is_output: true,
+          is_shadow: true,
+          parent_id: item.id,
+        }
+      }
+    })
+  )
+}
+
 function normalizeParamRef(item, proc) {
   const fields = item.fields || {}
   const matched = /id="([^"]+)"/.exec(item.mutation || '')
@@ -625,6 +688,7 @@ function normalizeProcedureBlocks(project) {
     if (label) proc.name = label.name
     proc.name = proc.name || proc.id
     if (def) normalizeDefNode(proc, def, addedLabel)
+    normalizeReturnNodes(proc)
     procs.push({ proc, addedLabel })
   })
 
