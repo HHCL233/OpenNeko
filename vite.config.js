@@ -30,6 +30,9 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: 'auto',
       workbox: {
+        // 不要用预缓存的 index.html 响应所有导航：官方播放器 iframe 也是导航请求，
+        // 被回退成编辑器页面后舞台上就会显示编辑器而非播放器
+        navigateFallback: null,
         runtimeCaching: [
           {
             urlPattern: /.*/i,
