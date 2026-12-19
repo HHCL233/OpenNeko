@@ -1,6 +1,6 @@
-/* 「流行」主题：更大的圆角 + 毛玻璃质感；「鲜艳」主题基于流行，部分区域底色使用主题色。 */
+/* 「流行」主题：更大的圆角 + 毛玻璃质感；「直角主义」主题基于流行，全局无圆角、重要按钮使用主题色。 */
 body[data-kn-theme='pop'],
-body[data-kn-theme='vivid'] {
+body[data-kn-theme='square'] {
   --border-radius-small: 6px;
   --border-radius-medium: 10px;
   --border-radius-large: 16px;
@@ -110,21 +110,23 @@ body[data-kn-theme='vivid'] {
 }
 
 body[data-kn-theme='pop'][arco-theme='dark'],
-body[data-kn-theme='vivid'][arco-theme='dark'] {
+body[data-kn-theme='square'][arco-theme='dark'] {
   --kn-glass-bg: rgba(30, 30, 34, 0.58);
   --kn-pop-bg: var(--color-bg-1);
 }
 
-/* 「鲜艳」主题：基于流行，仅重点区域底色使用主题色，不使用任何渐变。 */
-body[data-kn-theme='vivid'] {
-  .kn-header {
-    background: rgb(var(--primary-2));
-    border-bottom-color: transparent;
-    box-shadow: 0 6px 24px rgba(var(--primary-6), 0.2);
-  }
+/* 「直角主义」主题：基于流行，全局无圆角；重要按钮 / 选中项背景使用主题色。 */
+body[data-kn-theme='square'] {
+  --border-radius-small: 0;
+  --border-radius-medium: 0;
+  --border-radius-large: 0;
+  --border-radius-circle: 0;
 
-  div.injectionDiv > div.blocklyToolboxDiv {
-    background: rgb(var(--primary-2));
+  &,
+  *,
+  *::before,
+  *::after {
+    border-radius: 0 !important;
   }
 
   .sprite-switch button:hover {
@@ -137,33 +139,47 @@ body[data-kn-theme='vivid'] {
   }
 
   .sprite-item.selected {
+    background: rgb(var(--primary-5));
+    border-color: rgb(var(--primary-5));
+  }
+
+  .sprite-item.selected .sprite-name {
+    color: var(--color-white);
+  }
+
+  .costume-item.selected {
     background: rgba(var(--primary-6), 0.16);
     border-color: rgb(var(--primary-5));
   }
 
-  .costume-item.selected {
-    background: rgba(var(--primary-6), 0.12);
+  .arco-radio-group-button .arco-radio-button.arco-radio-checked {
+    color: var(--color-white);
+    background: rgb(var(--primary-5));
+    border-color: rgb(var(--primary-5));
+  }
+
+  .arco-select-option.arco-select-option-selected {
+    color: var(--color-white);
+    background: rgb(var(--primary-5));
   }
 }
 
-body[data-kn-theme='vivid'][arco-theme='dark'] {
-  .kn-header {
-    background: rgba(var(--primary-6), 0.3);
-  }
-
-  div.injectionDiv > div.blocklyToolboxDiv {
-    background: rgba(var(--primary-6), 0.24);
-  }
-
+body[data-kn-theme='square'][arco-theme='dark'] {
   .sprite-switch button.active {
-    background: rgb(var(--primary-4));
+    background: rgb(var(--primary-5));
   }
 
   .sprite-item.selected {
-    background: rgba(var(--primary-6), 0.32);
+    background: rgb(var(--primary-5));
+    border-color: rgb(var(--primary-5));
   }
 
-  .costume-item.selected {
-    background: rgba(var(--primary-6), 0.24);
+  .arco-radio-group-button .arco-radio-button.arco-radio-checked {
+    background: rgb(var(--primary-5));
+    border-color: rgb(var(--primary-5));
+  }
+
+  .arco-select-option.arco-select-option-selected {
+    background: rgb(var(--primary-5));
   }
 }

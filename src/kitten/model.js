@@ -28,6 +28,21 @@ export const VARIABLE_KINDS = [
 
 export const LIST_KINDS = [VARIABLE_TYPES.LIST, VARIABLE_TYPES.LOCAL_LIST]
 
+/** 与 KittenN 一致的变量样式（变量监视器的显示样式）。 */
+export const VARIABLE_STYLES = [
+  { value: 'default', label: '默认' },
+  { value: 'icon_medal', label: '勋章' },
+  { value: 'icon_heart', label: '爱心' },
+  { value: 'icon_coin', label: '金币' },
+  { value: 'icon_hourglass', label: '沙漏' },
+  { value: 'text', label: '文本' },
+]
+const VARIABLE_STYLE_VALUES = new Set([...VARIABLE_STYLES.map((item) => item.value), 'icon_custom'])
+
+function normalizeVariableStyle(style) {
+  return VARIABLE_STYLE_VALUES.has(style) ? style : 'default'
+}
+
 const DEFAULT_BACKDROP = 'https://creation.codemao.cn/396/8bc3a5b92e934d7287e63f1684b61de6.jpg'
 const DEFAULT_COSTUMES = [
   'https://creation.codemao.cn/396/c364f36a8dcf42d1a6acbe26c7eb6aaa.png',
@@ -37,7 +52,129 @@ const DEFAULT_COSTUMES = [
 
 export const SCREEN_NAME_MAX = 20
 
-function limitScreenName(name, max = SCREEN_NAME_MAX) {
+const RAD_TO_DEG = 180 / Math.PI
+const DEG_TO_RAD = Math.PI / 180
+
+/**
+ * KittenN 的 actor.rotation 以弧度保存，OpenNeko 内部与 UI 使用角度。
+ * 兼容旧版 OpenNeko 导出（当时直接写了角度，通常绝对值大于 π）。
+ */
+function rotationFromFile(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value === 0) return 0
+  if (Math.abs(value) > Math.PI + 1e-6) return value
+  return value * RAD_TO_DEG
+}
+
+function rotationToFile(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  return value * DEG_TO_RAD
+}
+
+/** KittenN 中不接受 `--self` 的字段；导出时替换成当前角色 id。 */
+const SELF_AS_ACTOR_ID_FIELDS = {
+  on_bump_actor: ['sprite'],
+  self_face_to: ['sprite'],
+  self_move_specify: ['sprite'],
+  self_rotate_around: ['sprite'],
+  bump_into: ['sprite1'],
+}
+
+function firstActorId(project, ownerType, ownerId) {
+  if (ownerType === 'actor') {
+    return project.actors.actorsDict[ownerId] ? ownerId : ''
+  }
+  const sceneId = ownerType === 'scene' ? ownerId : project.scenes.currentSceneId
+  const scene = project.scenes.scenesDict[sceneId]
+  return (scene?.actorIds || [])[0] || ''
+}
+
+function replaceShadowFieldValue(xml, fieldName, value) {
+  const re = new RegExp(`(<field[^>]*name=["']${fieldName}["'][^>]*>)[^<]*(</field>)`)
+  return String(xml).replace(re, `$1${escapeXml(value)}$2`)
+}
+
+function exportBlockNode(node, ctx) {
+  if (!node || typeof node !== 'object') return
+  if (node.type && node.fields) {
+    ;(SELF_AS_ACTOR_ID_FIELDS[node.type] || []).forEach((field) => {
+      if (node.fields[field] === '--self' && ctx.selfActorId) {
+        node.fields[field] = ctx.selfActorId
+      }
+    })
+    if (
+      node.type === 'get_play_audio' &&
+      node.fields.audio_id === 'all_audio' &&
+      ctx.firstAudioId
+    ) {
+      node.fields.audio_id = ctx.firstAudioId
+    }
+  }
+  if (
+    (node.type === 'play_audio' || node.type === 'play_audio_and_wait') &&
+    ctx.firstAudioId &&
+    node.shadows?.audio_id
+  ) {
+    node.shadows.audio_id = replaceShadowFieldValue(
+      node.shadows.audio_id,
+      'audio_id',
+      ctx.firstAudioId
+    )
+  }
+  Object.values(node.inputs || {}).forEach((child) => exportBlockNode(child, ctx))
+  Object.values(node.statements || {}).forEach((child) => exportBlockNode(child, ctx))
+  if (node.next) exportBlockNode(node.next, ctx)
+}
+
+/** 旧版 OpenNeko 在这些数字输入上写过 default_value 阴影，KittenN 会拒绝，需要迁移为 math_number。 */
+const NUMBER_SHADOW_INPUTS = {
+  self_set_position: ['value'],
+  self_change_coordinate: ['value'],
+  self_set_effect: ['value'],
+  self_change_effect: ['value'],
+  list_item: ['list_index'],
+}
+
+function numericShadowValue(value) {
+  const n = Number(value)
+  return Number.isFinite(n) && String(value).trim() !== '' ? String(value) : '0'
+}
+
+function normalizeLegacyShadowNodes(project) {
+  const lists = []
+  Object.values(project.actors?.actorsDict || {}).forEach((actor) =>
+    lists.push(actor?.nekoBlockJsonList)
+  )
+  Object.values(project.scenes?.scenesDict || {}).forEach((scene) =>
+    lists.push(scene?.nekoBlockJsonList)
+  )
+  Object.values(project.procedures?.proceduresDict || {}).forEach((proc) =>
+    lists.push(proc?.nekoBlockJsonList)
+  )
+  lists.forEach((list) =>
+    (list || []).forEach((node) =>
+      walkBlocks(node, (item) => {
+        const inputs = NUMBER_SHADOW_INPUTS[item.type]
+        if (!inputs) return
+        inputs.forEach((input) => {
+          const xml = item.shadows && item.shadows[input]
+          if (typeof xml === 'string' && /<shadow[^>]*type=["']default_value["']/.test(xml)) {
+            const matched = /<field[^>]*name=["']TEXT["'][^>]*>([^<]*)<\/field>/.exec(xml)
+            const num = numericShadowValue(matched ? matched[1] : '0')
+            item.shadows[input] = `<shadow type="math_number"><field name="NUM">${escapeXml(num)}</field></shadow>`
+          }
+          const childNode = item.inputs && item.inputs[input]
+          if (childNode && childNode.type === 'default_value') {
+            const num = numericShadowValue(childNode.fields ? childNode.fields.TEXT : '0')
+            childNode.type = 'math_number'
+            childNode.fields = { NUM: num }
+          }
+        })
+      })
+    )
+  )
+}
+
+export function limitScreenName(name, max = SCREEN_NAME_MAX) {
   return String(name ?? '').trim().slice(0, Math.max(1, max))
 }
 
@@ -134,6 +271,16 @@ export function normalizeProject(raw) {
         ? VARIABLE_TYPES.VARIABLE
         : VARIABLE_TYPES.LOCAL_VARIABLE
     }
+    const isList = LIST_KINDS.includes(variable.type)
+    variable.style = isList ? 'default' : normalizeVariableStyle(variable.style)
+    variable.visible = variable.visible !== false
+    if (variable.position) {
+      variable.position.style = isList
+        ? 'default'
+        : variable.position.style && variable.position.style !== 'pure'
+          ? normalizeVariableStyle(variable.position.style)
+          : variable.style
+    }
   })
   project.broadcasts = project.broadcasts || { broadcastsDict: {} }
   project.broadcasts.broadcastsDict = project.broadcasts.broadcastsDict || {}
@@ -187,7 +334,7 @@ export function normalizeProject(raw) {
     actor.comments = actor.comments || {}
     actor.position = actor.position || { x: 0, y: 0 }
     actor.scale = typeof actor.scale === 'number' ? actor.scale : 100
-    actor.rotation = typeof actor.rotation === 'number' ? actor.rotation : 0
+    actor.rotation = rotationFromFile(actor.rotation)
     actor.visible = actor.visible !== false
     actor.workspaceScrollXy = actor.workspaceScrollXy || { x: 100, y: 30 }
   })
@@ -218,6 +365,7 @@ export function normalizeProject(raw) {
     if (!proc.source) proc.source = 'NORMAL'
   })
   normalizeProcedureBlocks(project)
+  normalizeLegacyShadowNodes(project)
   return project
 }
 
@@ -516,6 +664,48 @@ function normalizeProcedureBlocks(project) {
   )
 }
 
+/**
+ * 导出给 KittenN 编辑器 / 官方播放器使用的作品数据：
+ * - 角色 rotation 由角度换算为弧度；
+ * - KittenN 不接受的 `--self` 字段值替换为角色 id；
+ * - 已废弃的 `all_audio` 播放阴影替换为第一个具体音频 id。
+ * 返回深拷贝，不修改 store 中的内部作品数据。
+ */
+export function exportProject(raw) {
+  const project = deepClone(raw || {})
+  const actors = project.actors?.actorsDict || {}
+  Object.values(actors).forEach((actor) => {
+    if (actor) actor.rotation = rotationToFile(actor.rotation)
+  })
+  const firstAudio = Object.values(project.audios?.audiosDict || {})[0]
+  const baseCtx = { firstAudioId: firstAudio?.id || '' }
+  Object.entries(actors).forEach(([actorId, actor]) => {
+    ;(actor?.nekoBlockJsonList || []).forEach((node) =>
+      exportBlockNode(node, {
+        ...baseCtx,
+        selfActorId: firstActorId(project, 'actor', actorId),
+      })
+    )
+  })
+  Object.entries(project.scenes?.scenesDict || {}).forEach(([sceneId, scene]) => {
+    ;(scene?.nekoBlockJsonList || []).forEach((node) =>
+      exportBlockNode(node, {
+        ...baseCtx,
+        selfActorId: firstActorId(project, 'scene', sceneId),
+      })
+    )
+  })
+  Object.values(project.procedures?.proceduresDict || {}).forEach((proc) => {
+    ;(proc?.nekoBlockJsonList || []).forEach((node) =>
+      exportBlockNode(node, {
+        ...baseCtx,
+        selfActorId: firstActorId(project, 'procedure'),
+      })
+    )
+  })
+  return project
+}
+
 export function getScene(project, id = project.scenes.currentSceneId) {
   return project.scenes.scenesDict[id]
 }
@@ -754,16 +944,17 @@ export function setCurrentScene(project, sceneId) {
 /**
  * 新建变量 / 列表。entityId 为空表示全局，与 KittenN 的 currentEntityId 语义一致。
  */
-export function createVariable(project, { name, type, entityId = '' }) {
+export function createVariable(project, { name, type, entityId = '', style = 'default' }) {
   const dict = project.variables.variablesDict
   const isList = LIST_KINDS.includes(type)
   const id = uid(20)
+  const normalizedStyle = isList ? 'default' : normalizeVariableStyle(style)
   const variable = {
     id,
     name,
     type,
     value: isList ? [] : 0,
-    style: 'pure',
+    style: normalizedStyle,
     scale: 1,
     visible: true,
     position: {
@@ -771,7 +962,7 @@ export function createVariable(project, { name, type, entityId = '' }) {
       value: isList ? '' : '0',
       entityName: entityId ? getActor(project, entityId)?.name || '' : '',
       type,
-      style: 'pure',
+      style: normalizedStyle,
     },
     isGlobal: !entityId,
     currentEntityId: entityId || undefined,
@@ -779,6 +970,108 @@ export function createVariable(project, { name, type, entityId = '' }) {
   }
   dict[id] = variable
   return variable
+}
+
+function parseInitialScalar(text) {
+  const s = String(text ?? '').trim()
+  if (s === '') return ''
+  if (s === 'true') return true
+  if (s === 'false') return false
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) {
+    const num = Number(s)
+    if (Number.isFinite(num)) return num
+  }
+  return s
+}
+
+export function isListVariable(variable) {
+  return !!variable && LIST_KINDS.includes(variable.type)
+}
+
+/** 变量/列表初始值在管理面板中的文本表示。 */
+export function formatVariableValue(variable) {
+  const value = variable ? variable.value : ''
+  if (isListVariable(variable)) {
+    return Array.isArray(value) ? value.map((item) => String(item)).join(', ') : ''
+  }
+  if (value === undefined || value === null) return ''
+  return String(value)
+}
+
+/** 解析管理面板中输入的初始值文本。列表支持 JSON 数组或逗号/换行分隔。 */
+export function parseVariableInput(variable, text) {
+  const raw = String(text ?? '')
+  if (isListVariable(variable)) {
+    const trimmed = raw.trim()
+    if (!trimmed) return []
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed)
+        if (Array.isArray(parsed)) return parsed
+      } catch (e) {
+        /* 按普通文本分隔处理 */
+      }
+    }
+    return raw
+      .split(/[,，\n]/)
+      .map((item) => item.trim())
+      .filter((item) => item !== '')
+      .map(parseInitialScalar)
+  }
+  return parseInitialScalar(raw)
+}
+
+export function setVariableValue(project, id, text) {
+  const variable = project?.variables?.variablesDict?.[id]
+  if (!variable) return false
+  variable.value = parseVariableInput(variable, text)
+  return true
+}
+
+export function renameVariable(project, id, rawName) {
+  const variables = project?.variables?.variablesDict || {}
+  const variable = variables[id]
+  if (!variable) return { ok: false, error: '变量不存在' }
+  const name = String(rawName ?? '').trim()
+  if (!name) return { ok: false, error: '请输入名称' }
+  const isList = isListVariable(variable)
+  const duplicated = Object.values(variables).some(
+    (other) =>
+      other &&
+      other.id !== id &&
+      isListVariable(other) === isList &&
+      (other.currentEntityId || '') === (variable.currentEntityId || '') &&
+      other.name === name
+  )
+  if (duplicated) {
+    return { ok: false, error: `当前作用域已存在同名${isList ? '列表' : '变量'}` }
+  }
+  variable.name = name
+  if (variable.position) variable.position.name = name
+  return { ok: true, name }
+}
+
+export function removeVariable(project, id) {
+  const variables = project?.variables?.variablesDict
+  if (!variables || !variables[id]) return false
+  delete variables[id]
+  return true
+}
+
+export function setVariableStyle(project, id, style) {
+  const variable = project?.variables?.variablesDict?.[id]
+  if (!variable) return false
+  const normalized = isListVariable(variable) ? 'default' : normalizeVariableStyle(style)
+  variable.style = normalized
+  if (variable.position) variable.position.style = normalized
+  return true
+}
+
+export function setVariableVisible(project, id, visible) {
+  const variable = project?.variables?.variablesDict?.[id]
+  if (!variable) return false
+  variable.visible = !!visible
+  return true
 }
 
 export function removeActor(project, actorId) {

@@ -40,6 +40,12 @@ export function clamp(value, min, max) {
 }
 
 export function deepClone(value) {
-  if (typeof structuredClone === 'function') return structuredClone(value)
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(value)
+    } catch (e) {
+      // Vue reactive Proxy 不能被 structuredClone，退回 JSON 克隆
+    }
+  }
   return JSON.parse(JSON.stringify(value))
 }

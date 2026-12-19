@@ -36,6 +36,7 @@ import { Message } from '@arco-design/web-vue'
 import { IconFile, IconFolder, IconSave, IconSettings } from '@arco-design/web-vue/es/icon'
 import { ref, watch } from 'vue'
 
+import { exportProject } from '../kitten/model'
 import { useStore } from '../store/store'
 import Settings from './Settings.vue'
 
@@ -61,7 +62,7 @@ function handleNew() {
 
 function handleSave() {
   store.saveCurrentWorkspace()
-  const text = JSON.stringify(store.project, null, 2)
+  const text = JSON.stringify(exportProject(store.project), null, 2)
   const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')

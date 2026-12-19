@@ -13,6 +13,7 @@ import {
   getBlockContext,
   KEY_OPTIONS,
   listOptions,
+  playAudioOptions,
   screenOptions,
   styleOptions,
   variableOptions,
@@ -216,7 +217,7 @@ function inferShadow(def, arg) {
     return { name, block: 'pure_list_get', field: 'list', value: '?' }
   }
   if ((ANY_INPUTS[type] || []).includes(name)) {
-    return { name, block: 'default_value', field: 'TEXT', value: '0' }
+    return { name, block: 'math_number', field: 'NUM', value: '0' }
   }
   if (/text|内容|message|question/i.test(name)) {
     return { name, block: 'text', field: 'TEXT', value: '' }
@@ -224,8 +225,42 @@ function inferShadow(def, arg) {
   return { name, block: 'math_number', field: 'NUM', value: '0' }
 }
 
+function resolveOptions(options) {
+  const list = typeof options === 'function' ? options() : options
+  return Array.isArray(list) ? list : []
+}
+
+function hasOption(options, value) {
+  return options.some((item) => {
+    const optionValue = Array.isArray(item) ? item[1] : item
+    return String(optionValue) === String(value)
+  })
+}
+
+/** 影子积木的默认值：动态选项优先取显式默认值（若仍合法），否则取第一项。 */
+function resolveShadowValue(arg) {
+  if (!arg.options || typeof arg.options !== 'function') return arg.value
+  const options = resolveOptions(arg.options)
+  if (!options.length) return ''
+  if (
+    arg.value !== undefined &&
+    arg.value !== null &&
+    arg.value !== '' &&
+    hasOption(options, arg.value)
+  ) {
+    return arg.value
+  }
+  const first = options[0]
+  const value = Array.isArray(first) ? first[1] : first
+  return value === undefined || value === null ? '' : value
+}
+
 function patchShadows(defs) {
   defs.forEach((def) => {
+    const argumentByInput = new Map()
+    ;(def.args || []).forEach((arg) => {
+      if (arg && arg.name) argumentByInput.set(arg.name, arg)
+    })
     const shadows = (def.args || []).map((a) => inferShadow(def, a)).filter(Boolean)
     if (!shadows.length) return
     const blockDef = Blockly.Blocks[def.type]
@@ -237,7 +272,8 @@ function patchShadows(defs) {
         const input = this.getInput(a.name)
         if (!input || !input.connection) return
         try {
-          const value = a.value === '' || a.value === undefined || a.value === null ? '' : String(a.value)
+          const raw = resolveShadowValue(argumentByInput.get(a.name) || a)
+          const value = raw === '' || raw === undefined || raw === null ? '' : String(raw)
           const fieldXml = value ? `<field name="${a.field}">${escapeXml(value)}</field>` : ''
           const xml = `<shadow type="${a.block}">${fieldXml}</shadow>`
           input.connection.setShadowDom(Blockly.utils.xml.textToDom(xml))
@@ -247,6 +283,37 @@ function patchShadows(defs) {
       })
     }
     blockDef.__shadowPatched = true
+  })
+}
+
+/** RT.drop 的第三个参数作为下拉框默认值（Blockly JSON 不支持直接指定）。 */
+function patchDefaults(defs) {
+  defs.forEach((def) => {
+    const drops = (def.args || []).filter(
+      (a) =>
+        a.t === 'drop' &&
+        a.value !== undefined &&
+        a.value !== null &&
+        a.value !== ''
+    )
+    if (!drops.length) return
+    const blockDef = Blockly.Blocks[def.type]
+    if (!blockDef || blockDef.__defaultPatched) return
+    const orig = blockDef.init
+    blockDef.init = function () {
+      orig.call(this)
+      drops.forEach((a) => {
+        const field = this.getField && this.getField(a.name)
+        if (!field || typeof field.setValue !== 'function') return
+        try {
+          const options = resolveOptions(a.options)
+          if (hasOption(options, a.value)) field.setValue(String(a.value))
+        } catch (e) {
+          /* ignore */
+        }
+      })
+    }
+    blockDef.__defaultPatched = true
   })
 }
 
@@ -315,6 +382,61 @@ const CLONE_ATTRIBUTES = [
   ['位移', '4'],
   ['旋转', '5'],
   ['灰度', '6'],
+]
+const ROLE_CAMP = [
+  ['红色阵营', 'camp_red'],
+  ['绿色阵营', 'camp_yellow'],
+  ['蓝色阵营', 'camp_blue'],
+  ['无阵营', 'no_camp'],
+]
+const GLOBAL_ANIMATIONS = [
+  ['礼炮', 'animation_salvo'],
+  ['烟花', 'animation_firework'],
+  ['尴尬', 'animation_awkward'],
+  ['无语', 'animation_silent'],
+]
+const LANGUAGES = [
+  ['英文', 'en'],
+  ['中文', 'zh'],
+  ['文言文', 'wyw'],
+  ['法语', 'fra'],
+  ['西班牙语', 'spa'],
+  ['日语', 'jp'],
+]
+const SOUND_COLORS = [
+  ['男声', '1'],
+  ['女声', '0'],
+  ['童声', '4'],
+  ['优雅', '3'],
+  ['少年', '5'],
+  ['少女', '6'],
+  ['东北', '7'],
+  ['绘本', '8'],
+]
+const PEN_COLOR_PROPERTIES = [
+  ['颜色值', 'hue'],
+  ['饱和度', 'saturation'],
+  ['亮度', 'brightness'],
+  ['透明度', 'alpha'],
+]
+const STAMP_ALIGN = [
+  ['居中', 'center'],
+  ['居左', 'right'],
+  ['居右', 'left'],
+]
+const ORIENTATION_TARGETS = [
+  ['X分量', 'x'],
+  ['Y分量', 'y'],
+  ['Z分量', 'z'],
+]
+const MATH_FUNCTION_TYPES = [
+  ['算术平方根', '0'],
+  ['绝对值', '1'],
+  ['-', '2'],
+  ['ln', '3'],
+  ['log10', '4'],
+  ['e^', '5'],
+  ['10^', '6'],
 ]
 
 /* ------------------------------------------------------------------ *
@@ -565,6 +687,14 @@ const CONTROL = [
     style: 'control',
     prev: true,
   },
+  {
+    type: 'console_log',
+    text: '控制台提示 %1',
+    args: [RT.value('console_log')],
+    style: 'control',
+    prev: true,
+    next: true,
+  },
 ]
 
 const ACTIONS = [
@@ -657,9 +787,36 @@ const ACTIONS = [
     next: true,
   },
   {
+    type: 'self_glide_coordinate_x',
+    text: '在 %1 秒内，将 x 坐标 %2 %3',
+    args: [RT.value('time'), RT.drop('increase', INCREASE, 'increase'), RT.value('value')],
+    style: 'actions',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'self_glide_coordinate_y',
+    text: '在 %1 秒内，将 y 坐标 %2 %3',
+    args: [RT.value('time'), RT.drop('increase', INCREASE, 'increase'), RT.value('value')],
+    style: 'actions',
+    prev: true,
+    next: true,
+  },
+  {
     type: 'self_rotate',
     text: '旋转 %1 度',
     args: [RT.value('degrees')],
+    style: 'actions',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'self_rotate_around',
+    text: '围绕 %1 旋转 %2 度',
+    args: [
+      RT.drop('sprite', () => actorOptions('--self'), '--self'),
+      RT.shadow('degrees', 'math_number', 'NUM', null, 30),
+    ],
     style: 'actions',
     prev: true,
     next: true,
@@ -699,6 +856,14 @@ const ACTIONS = [
     type: 'self_set_draggable',
     text: '设置 此角色 %1',
     args: [RT.drop('draggable', [['可拖动', '1'], ['不可拖动', '0']], '1')],
+    style: 'actions',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'self_set_role_camp',
+    text: '设置 角色阵营 为 %1',
+    args: [RT.drop('role_camp', ROLE_CAMP, 'camp_red')],
     style: 'actions',
     prev: true,
     next: true,
@@ -846,6 +1011,44 @@ const APPEARANCE = [
     output: 'String',
   },
   {
+    type: 'create_stage_dialog',
+    text: '%1 新建对话框 %2',
+    args: [RT.drop('sprite', () => actorOptions('--self'), '--self'), RT.value('text')],
+    style: 'interaction',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'ask_and_choose',
+    text: '对话 %1 并选择',
+    args: [RT.value('question')],
+    style: 'interaction',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'get_choice_and_index',
+    text: '用户选择 %1',
+    args: [RT.drop('type', [['内容', 'content'], ['项数', 'index']], 'content')],
+    style: 'interaction',
+    output: ['Number', 'String'],
+  },
+  {
+    type: 'translate',
+    text: '翻译 %1 为 %2',
+    args: [RT.value('text'), RT.drop('language', LANGUAGES, 'en')],
+    style: 'interaction',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'translate_result',
+    text: '%1 的 %2 翻译',
+    args: [RT.value('text'), RT.drop('language', LANGUAGES, 'en')],
+    style: 'interaction',
+    output: 'String',
+  },
+  {
     type: 'self_stress_animation',
     text: '强调特效 %1',
     args: [RT.drop('animation', [['抖动', 'shake'], ['缩放', 'scale'], ['跳跃', 'bounce']], 'shake')],
@@ -861,6 +1064,38 @@ const APPEARANCE = [
       RT.drop('direction', [['从上', 'up'], ['从下', 'down'], ['从左', 'left'], ['从右', 'right']], 'up'),
       RT.drop('animation', [['掉落', 'slideIn'], ['弹入', 'bounceIn'], ['飞入', 'flyIn']], 'slideIn'),
     ],
+    style: 'animation',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'global_animation',
+    text: '全局特效 %1',
+    args: [RT.drop('animation', GLOBAL_ANIMATIONS, 'animation_salvo')],
+    style: 'animation',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'self_text_effect_text',
+    text: '设置 外观 为 文本特效 %1',
+    args: [RT.value('text')],
+    style: 'animation',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'self_text_effect_size',
+    text: '设置 文本特效 字号 %1',
+    args: [RT.value('size')],
+    style: 'animation',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'self_text_effect_color',
+    text: '设置 文本特效 颜色 %1',
+    args: [RT.colour('color', '#ffb029')],
     style: 'animation',
     prev: true,
     next: true,
@@ -969,11 +1204,32 @@ const SENSING = [
     output: 'Number',
   },
   {
+    type: 'get_orientation',
+    text: '手机倾斜 %1',
+    args: [RT.drop('target', ORIENTATION_TARGETS, 'x')],
+    style: 'sensing',
+    output: 'Number',
+  },
+  {
+    type: 'get_voice_volume',
+    text: '麦克风音量',
+    style: 'sensing',
+    output: 'Number',
+  },
+  {
     type: 'get_stage_info',
     text: '舞台的 %1',
     args: [RT.drop('type', [['宽度', 'width'], ['高度', 'height']], 'width')],
     style: 'sensing',
     output: 'Number',
+  },
+  {
+    type: 'show_hide_timer',
+    text: '%1 计时器',
+    args: [RT.drop('showHide', [['显示', 'show'], ['隐藏', 'hide']], 'show')],
+    style: 'sensing',
+    prev: true,
+    next: true,
   },
   {
     type: 'timer',
@@ -1082,6 +1338,13 @@ const OPERATOR = [
     output: 'Number',
   },
   {
+    type: 'math_function',
+    text: '%1 %2',
+    args: [RT.drop('type', MATH_FUNCTION_TYPES, '0'), RT.value('num')],
+    style: 'operator',
+    output: 'Number',
+  },
+  {
     type: 'math_trig',
     text: '%1 %2 度',
     args: [
@@ -1105,6 +1368,13 @@ const OPERATOR = [
     type: 'random',
     text: '随机整数 %1 到 %2',
     args: [RT.value('a'), RT.value('b')],
+    style: 'operator',
+    output: 'Number',
+  },
+  {
+    type: 'random_num',
+    text: '随机整数 %1 到 %2',
+    args: [RT.value('A'), RT.value('B')],
     style: 'operator',
     output: 'Number',
   },
@@ -1438,6 +1708,45 @@ const PEN = [
     next: true,
   },
   {
+    type: 'self_set_pen_color_property',
+    text: '设置 画笔 %1 %2',
+    args: [RT.drop('scope', PEN_COLOR_PROPERTIES, 'hue'), RT.value('val')],
+    style: 'pen',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'self_change_pen_color_property',
+    text: '%1 画笔 %2 %3',
+    args: [
+      RT.drop('increase', INCREASE, 'increase'),
+      RT.drop('scope', PEN_COLOR_PROPERTIES, 'hue'),
+      RT.value('steps'),
+    ],
+    style: 'pen',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'image_stamp',
+    text: '图像印章',
+    style: 'pen',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'stamp',
+    text: '文字印章 %1 字号 %2 %3',
+    args: [
+      RT.value('text'),
+      RT.value('size'),
+      RT.drop('align', STAMP_ALIGN, 'center'),
+    ],
+    style: 'pen',
+    prev: true,
+    next: true,
+  },
+  {
     type: 'set_pen_layer',
     text: '将画笔图层移至 %1',
     args: [RT.drop('layer', LAYER, 'peak')],
@@ -1451,7 +1760,7 @@ const AUDIO = [
   {
     type: 'play_audio',
     text: '播放声音 %1',
-    args: [RT.shadow('audio_id', 'get_play_audio', 'audio_id', audioOptions, 'all_audio')],
+    args: [RT.shadow('audio_id', 'get_play_audio', 'audio_id', playAudioOptions, null)],
     style: 'audio',
     prev: true,
     next: true,
@@ -1459,7 +1768,7 @@ const AUDIO = [
   {
     type: 'play_audio_and_wait',
     text: '播放声音 %1 直到结束',
-    args: [RT.shadow('audio_id', 'get_play_audio', 'audio_id', audioOptions, 'all_audio')],
+    args: [RT.shadow('audio_id', 'get_play_audio', 'audio_id', playAudioOptions, null)],
     style: 'audio',
     prev: true,
     next: true,
@@ -1475,9 +1784,17 @@ const AUDIO = [
   {
     type: 'get_play_audio',
     text: '%1',
-    args: [RT.drop('audio_id', audioOptions, 'all_audio')],
+    args: [RT.drop('audio_id', playAudioOptions)],
     style: 'audio',
     output: 'String',
+  },
+  {
+    type: 'sound_color',
+    text: '设置说话音色为 %1',
+    args: [RT.drop('sound_color_per', SOUND_COLORS, '1')],
+    style: 'audio',
+    prev: true,
+    next: true,
   },
   {
     type: 'play_words_audio',
@@ -1486,6 +1803,28 @@ const AUDIO = [
     style: 'audio',
     prev: true,
     next: true,
+  },
+  {
+    type: 'play_word_audio_wait',
+    text: '说 %1 直到结束',
+    args: [RT.value('text')],
+    style: 'audio',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'voice_recognition',
+    text: '识别 语音为 %1',
+    args: [RT.drop('type', [['中文', 'zh'], ['英文', 'en']], 'zh')],
+    style: 'audio',
+    prev: true,
+    next: true,
+  },
+  {
+    type: 'get_voice_answer',
+    text: '识别结果',
+    style: 'audio',
+    output: ['Number', 'String'],
   },
 ]
 
@@ -1520,6 +1859,7 @@ class TraverseMutateField extends Blockly.FieldLabel {
     super('+', 'kn-traverse-button-text')
     this.owner = block
     this.EDITABLE = true
+    this.SERIALIZABLE = false
     this.backdrop_ = null
   }
 
@@ -1564,6 +1904,145 @@ function syncTraverseButton(block) {
   if (!field) return
   const next = block.getInput('by') ? '−' : '+'
   if (field.getValue() !== next) field.setValue(next)
+}
+
+/** 「对话并选择」积木的选项数量变更按钮（+ / −）。 */
+class ChoiceMutateField extends Blockly.FieldLabel {
+  constructor(text, block, delta) {
+    super(text, 'kn-traverse-button-text')
+    this.owner = block
+    this.delta = delta
+    this.EDITABLE = true
+    this.SERIALIZABLE = false
+    this.backdrop_ = null
+  }
+
+  initView() {
+    super.initView()
+    if (!this.fieldGroup_) return
+    this.backdrop_ = Blockly.utils.dom.createSvgElement(
+      Blockly.utils.Svg.RECT,
+      { rx: 10, ry: 10, class: 'kn-traverse-button-bg' },
+      this.fieldGroup_
+    )
+    this.fieldGroup_.insertBefore(this.backdrop_, this.textElement_)
+    this.updateSize_()
+  }
+
+  updateSize_() {
+    const size = 20
+    this.size_ = new Blockly.utils.Size(size, size)
+    if (this.backdrop_) {
+      this.backdrop_.setAttribute('width', String(size))
+      this.backdrop_.setAttribute('height', String(size))
+      this.backdrop_.setAttribute('rx', String(size / 2))
+      this.backdrop_.setAttribute('ry', String(size / 2))
+    }
+    if (this.textElement_) {
+      this.textElement_.setAttribute('x', String(size / 2))
+      this.textElement_.setAttribute('y', String(size / 2))
+      this.textElement_.setAttribute('text-anchor', 'middle')
+      this.textElement_.setAttribute('dominant-baseline', 'central')
+    }
+  }
+
+  showEditor_() {
+    if (this.owner && typeof this.owner.mutateChoice_ === 'function') {
+      this.owner.mutateChoice_(this.delta)
+    }
+  }
+}
+
+function askChoiceShadow(value) {
+  return `<shadow type="text"><field name="TEXT">${escapeXml(value)}</field></shadow>`
+}
+
+function syncAskChoices(block) {
+  const count = Math.max(1, Math.min(4, Number(block.itemCount_) || 2))
+  block.itemCount_ = count
+  Blockly.Events.disable()
+  try {
+    if (block.getInput('MUTATE_BUTTON')) block.removeInput('MUTATE_BUTTON')
+    for (let i = 0; i < count; i++) {
+      if (block.getInput('CHOICE' + i)) continue
+      const input = block.appendValueInput('CHOICE' + i)
+      input.appendField('选项' + (i + 1))
+      setShadow(input, askChoiceShadow(String(i + 1)))
+    }
+    block.inputList.slice().forEach((input) => {
+      const matched = /^CHOICE(\d+)$/.exec(input.name || '')
+      if (matched && Number(matched[1]) >= count) block.removeInput(input.name)
+    })
+    const mutate = block.appendDummyInput('MUTATE_BUTTON')
+    if (count < 4) mutate.appendField(new ChoiceMutateField('＋', block, 1), 'ADD')
+    if (count > 1) mutate.appendField(new ChoiceMutateField('－', block, -1), 'REMOVE')
+  } finally {
+    Blockly.Events.enable()
+  }
+  if (block.rendered) block.render()
+}
+
+function patchSoundColorBlock() {
+  const blockDef = Blockly.Blocks.sound_color
+  if (!blockDef || blockDef.__soundColorPatched) return
+  const orig = blockDef.init
+  blockDef.init = function () {
+    orig.call(this)
+    this.sound_color_speed = '10'
+    this.sound_color_pitch = '10'
+    this.sound_color_volume = '10'
+  }
+  blockDef.mutationToDom = function () {
+    const mutation = Blockly.utils.xml.createElement('mutation')
+    mutation.setAttribute('sound_color_speed', this.sound_color_speed || '10')
+    mutation.setAttribute('sound_color_pitch', this.sound_color_pitch || '10')
+    mutation.setAttribute('sound_color_volume', this.sound_color_volume || '10')
+    return mutation
+  }
+  blockDef.domToMutation = function (xml) {
+    if (!xml) return
+    this.sound_color_speed = xml.getAttribute('sound_color_speed') || '10'
+    this.sound_color_pitch = xml.getAttribute('sound_color_pitch') || '10'
+    this.sound_color_volume = xml.getAttribute('sound_color_volume') || '10'
+  }
+  blockDef.__soundColorPatched = true
+}
+
+function patchAskAndChooseBlock() {
+  const blockDef = Blockly.Blocks.ask_and_choose
+  if (!blockDef || blockDef.__askPatched) return
+  const orig = blockDef.init
+  blockDef.init = function () {
+    orig.call(this)
+    this.itemCount_ = 2
+    this.setInputsInline(false)
+    syncAskChoices(this)
+  }
+  blockDef.mutateChoice_ = function (delta) {
+    const next = Math.max(1, Math.min(4, (Number(this.itemCount_) || 2) + delta))
+    if (next === this.itemCount_) return
+    this.itemCount_ = next
+    syncAskChoices(this)
+  }
+  blockDef.mutationToDom = function () {
+    const mutation = Blockly.utils.xml.createElement('mutation')
+    mutation.setAttribute('items', String(this.itemCount_ || 2))
+    return mutation
+  }
+  blockDef.domToMutation = function (xml) {
+    const items = parseInt(xml && xml.getAttribute('items'), 10)
+    this.itemCount_ = Number.isFinite(items) && items > 0 ? Math.min(4, items) : 2
+    syncAskChoices(this)
+  }
+  blockDef.saveExtraState = function () {
+    return { items: this.itemCount_ || 2 }
+  }
+  blockDef.loadExtraState = function (state) {
+    const items = Number(state && state.items)
+    this.itemCount_ = Number.isFinite(items) && items > 0 ? Math.min(4, items) : 2
+    syncAskChoices(this)
+  }
+  blockDef.__askPatched = true
 }
 
 function setTraverseInterval(block, enabled) {
@@ -1824,6 +2303,7 @@ export function installBlocks() {
   ]
   define(curated)
   patchShadows(curated)
+  patchDefaults(curated)
   patchEventHats(curated)
   patchScreenBlocks()
 
@@ -1833,6 +2313,8 @@ export function installBlocks() {
 
   defineControlsIf()
   defineTraverseBlocks()
+  patchAskAndChooseBlock()
+  patchSoundColorBlock()
   // 为所有未显式定义的 KittenN 积木提供兜底定义，保证导入/导出不丢积木。
   defineFallbackBlocks()
 }

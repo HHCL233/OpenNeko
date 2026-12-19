@@ -15,6 +15,7 @@ const EVENT_ICONS = {
 }
 
 export function eventIcon(type) {
-  const svg = EVENT_ICONS[type]
+  // 「当 开始运行」与「当 开始被点击」使用同一款播放图标
+  const svg = EVENT_ICONS[type] || (type === 'on_running_group_activated' ? EVENT_ICONS.start_on_click : null)
   return svg ? { raw: svg, size: 40 } : null
 }

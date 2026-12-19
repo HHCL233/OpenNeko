@@ -534,19 +534,11 @@ watch(
 )
 
 function handleAddScreen() {
-  if (store.running) {
-    Message.warning('运行中无法新建屏幕')
-    return
-  }
   store.addScreen()
 }
 
 function handleDuplicateScreen() {
   if (!scene.value) return
-  if (store.running) {
-    Message.warning('运行中无法复制屏幕')
-    return
-  }
   const copy = store.duplicateScreen(scene.value.id)
   if (copy) Message.success(`已复制为「${copy.screenName}」`)
 }

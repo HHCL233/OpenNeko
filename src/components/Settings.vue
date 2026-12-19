@@ -41,7 +41,7 @@
         >
           <a-option value="classic">经典</a-option>
           <a-option value="pop">流行</a-option>
-          <a-option value="vivid">鲜艳</a-option>
+          <a-option value="square">直角主义</a-option>
         </a-select>
       </a-space>
       <a-space>
@@ -111,7 +111,7 @@ function handleThemeChange(value) {
 }
 
 function setVisualTheme(value) {
-  document.body.setAttribute('data-kn-theme', ['pop', 'vivid'].includes(value) ? value : 'classic')
+  document.body.setAttribute('data-kn-theme', ['pop', 'square'].includes(value) ? value : 'classic')
 }
 
 function handleVisualThemeChange(value) {

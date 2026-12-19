@@ -129,6 +129,18 @@ export function audioOptions() {
   return list
 }
 
+/** KittenN 的 get_play_audio 只列具体音频，不接受 all_audio。 */
+export function playAudioOptions() {
+  const p = project()
+  const list = []
+  if (p) {
+    Object.values(p.audios.audiosDict || {}).forEach((a) => {
+      list.push([a.name || '声音', a.id])
+    })
+  }
+  return list.length ? list : [['没有声音', '']]
+}
+
 export function getProcedure(id) {
   const p = project()
   if (!p || !id) return null

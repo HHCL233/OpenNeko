@@ -44,10 +44,8 @@ export const useStore = defineStore('main', () => {
     mode: 'create',
     procId: null,
   })
-  const running = ref(false)
   const stageVersion = ref(0)
   const toolkitVersion = ref(0)
-  const runtimeApi = shallowRef(null)
 
   const currentScene = computed(() => project.value.scenes.scenesDict[project.value.scenes.currentSceneId])
 
@@ -83,7 +81,6 @@ export const useStore = defineStore('main', () => {
     const size = orientation === 'landscape' ? STAGE_SIZES.landscape : STAGE_SIZES.portrait
     const current = project.value.stageSize
     if (current.width === size.width && current.height === size.height) return
-    stopRun()
     project.value.stageSize = { ...size }
     touchStage()
   }
@@ -114,7 +111,6 @@ export const useStore = defineStore('main', () => {
   }
 
   function selectActor(actorId) {
-    if (running.value) return
     saveCurrentWorkspace()
     const actor = project.value.actors.actorsDict[actorId]
     if (!actor) return
@@ -128,7 +124,6 @@ export const useStore = defineStore('main', () => {
   }
 
   function selectScene(sceneId) {
-    if (running.value) return
     saveCurrentWorkspace()
     selectedSceneId.value = sceneId
     selectedActorId.value = null
@@ -144,7 +139,6 @@ export const useStore = defineStore('main', () => {
 
   /** 新建屏幕（KittenN 中每个屏幕就是一个 scene）。 */
   function addScreen() {
-    if (running.value) return null
     saveCurrentWorkspace()
     const scene = createScene(project.value, '屏幕')
     selectScene(scene.id)
@@ -153,7 +147,6 @@ export const useStore = defineStore('main', () => {
   }
 
   function duplicateScreen(sceneId = project.value.scenes.currentSceneId) {
-    if (running.value) return null
     saveCurrentWorkspace()
     const scene = copyScene(project.value, sceneId)
     if (!scene) return null
@@ -163,7 +156,6 @@ export const useStore = defineStore('main', () => {
   }
 
   function deleteScreen(sceneId = project.value.scenes.currentSceneId) {
-    if (running.value) return false
     saveCurrentWorkspace()
     const wasCurrent = project.value.scenes.currentSceneId === sceneId
     const target = currentTarget.value
@@ -184,7 +176,6 @@ export const useStore = defineStore('main', () => {
   }
 
   function moveScreen(fromIndex, toIndex) {
-    if (running.value) return false
     const ok = reorderScreens(project.value, fromIndex, toIndex)
     if (ok) {
       saveCurrentWorkspace()
@@ -196,10 +187,9 @@ export const useStore = defineStore('main', () => {
   }
 
   function renameCurrentScreen(sceneId, name) {
-    if (running.value) return { ok: false, error: '运行中无法重命名屏幕' }
     const result = renameScreen(project.value, sceneId, name)
     if (!result.ok) return result
-    if (!running.value && workspaceSvg.value) {
+    if (workspaceSvg.value) {
       saveCurrentWorkspace()
       loadWorkspace()
     }
@@ -209,7 +199,6 @@ export const useStore = defineStore('main', () => {
   }
 
   function selectProcedure(procId) {
-    if (running.value) return
     if (!project.value.procedures.proceduresDict[procId]) return
     saveCurrentWorkspace()
     selectedProcedureId.value = procId
@@ -222,14 +211,12 @@ export const useStore = defineStore('main', () => {
   }
 
   function openCreateProcedureEditor() {
-    if (running.value) return
     procedureEditor.mode = 'create'
     procedureEditor.procId = null
     procedureEditor.visible = true
   }
 
   function openEditProcedureEditor(procId) {
-    if (running.value) return
     const id = procId || selectedProcedureId.value
     if (!id || !project.value.procedures.proceduresDict[id]) return
     procedureEditor.mode = 'edit'
@@ -243,7 +230,6 @@ export const useStore = defineStore('main', () => {
 
   /** 新建函数：创建 proceduresDict 条目、切到函数工作区并放上定义积木。 */
   function createProcedure(config, legacyParamNames) {
-    if (running.value) return null
     saveCurrentWorkspace()
     let rawName = '函数1'
     let type = 'NORMAL'
@@ -321,7 +307,6 @@ export const useStore = defineStore('main', () => {
 
   /** 弹窗编辑函数：更新函数类型、参数与定义块，并刷新当前工作区。 */
   function updateProcedure(procId, config) {
-    if (running.value) return null
     const id = procId || selectedProcedureId.value
     if (!id) return null
     saveCurrentWorkspace()
@@ -365,7 +350,6 @@ export const useStore = defineStore('main', () => {
 
   /** 删除函数：移除 proceduresDict 条目并切回角色/背景工作区。 */
   function deleteProcedure(procId) {
-    if (running.value) return
     const dict = project.value.procedures.proceduresDict
     if (!dict[procId]) return
     const isCurrent = currentTarget.value.type === 'procedure' && currentTarget.value.id === procId
@@ -439,7 +423,6 @@ export const useStore = defineStore('main', () => {
   }
 
   function replaceProject(next, { keepWorkspace = false } = {}) {
-    stopRun()
     project.value = normalizeProject(next)
     setBlockContext(project.value)
     selectedProcedureId.value = null
@@ -466,35 +449,6 @@ export const useStore = defineStore('main', () => {
   function refreshTargets() {
     touchStage()
     touchToolkit()
-  }
-
-  function startRun() {
-    if (running.value) return
-    saveCurrentWorkspace()
-    running.value = true
-    touchStage()
-    if (runtimeApi.value) runtimeApi.value.start(project.value)
-  }
-
-  function stopRun() {
-    if (!running.value) return
-    const activeSceneId = runtimeApi.value?.currentSceneId
-    running.value = false
-    if (runtimeApi.value) runtimeApi.value.stop()
-    if (
-      activeSceneId &&
-      project.value.scenes.scenesDict[activeSceneId] &&
-      project.value.scenes.currentSceneId !== activeSceneId
-    ) {
-      selectScene(activeSceneId)
-    } else {
-      touchStage()
-    }
-  }
-
-  function toggleRun() {
-    if (running.value) stopRun()
-    else startRun()
   }
 
   // 让作品数据始终跟工作区同步（保存/导出时无需额外操作）
@@ -535,10 +489,8 @@ export const useStore = defineStore('main', () => {
     selectedSceneId,
     selectedProcedureId,
     procedureEditor,
-    running,
     stageVersion,
     toolkitVersion,
-    runtimeApi,
     currentScene,
     stageOrientation,
     targetData,
@@ -566,8 +518,5 @@ export const useStore = defineStore('main', () => {
     touchStage,
     touchToolkit,
     setStageOrientation,
-    startRun,
-    stopRun,
-    toggleRun,
   }
 })

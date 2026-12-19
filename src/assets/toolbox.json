@@ -6,6 +6,7 @@
       "name": "事件",
       "categorystyle": "events",
       "contents": [
+        { "kind": "block", "type": "on_running_group_activated" },
         { "kind": "block", "type": "start_on_click" },
         { "kind": "block", "type": "self_listen" },
         { "kind": "block", "type": "self_broadcast" },
@@ -27,7 +28,9 @@
         { "kind": "block", "type": "get_clone_index_property" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "restart" },
-        { "kind": "block", "type": "stop" }
+        { "kind": "block", "type": "stop" },
+        { "kind": "block", "type": "switch_to_screen" },
+        { "kind": "block", "type": "set_screen_transition" }
       ]
     },
     {
@@ -35,12 +38,17 @@
       "name": "界面",
       "categorystyle": "interaction",
       "contents": [
+        { "kind": "block", "type": "create_stage_dialog" },
         { "kind": "block", "type": "self_dialog" },
         { "kind": "block", "type": "self_dialog_wait" },
         { "kind": "block", "type": "close_self_dialog" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "self_ask" },
-        { "kind": "block", "type": "get_answer" }
+        { "kind": "block", "type": "get_answer" },
+        { "kind": "block", "type": "ask_and_choose" },
+        { "kind": "block", "type": "get_choice_and_index" },
+        { "kind": "block", "type": "translate" },
+        { "kind": "block", "type": "translate_result" }
       ]
     },
     {
@@ -57,7 +65,8 @@
         { "kind": "block", "type": "traverse_number" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "controls_if" },
-        { "kind": "block", "type": "break" }
+        { "kind": "block", "type": "break" },
+        { "kind": "block", "type": "console_log" }
       ]
     },
     {
@@ -68,18 +77,26 @@
         { "kind": "block", "type": "self_go_forward" },
         { "kind": "block", "type": "self_move_to" },
         { "kind": "block", "type": "self_set_position" },
+        { "kind": "block", "type": "self_set_position_x" },
+        { "kind": "block", "type": "self_set_position_y" },
         { "kind": "block", "type": "self_change_coordinate" },
+        { "kind": "block", "type": "self_change_coordinate_x" },
+        { "kind": "block", "type": "self_change_coordinate_y" },
         { "kind": "block", "type": "self_glide_to" },
         { "kind": "block", "type": "self_glide_coordinate" },
+        { "kind": "block", "type": "self_glide_coordinate_x" },
+        { "kind": "block", "type": "self_glide_coordinate_y" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "self_rotate" },
+        { "kind": "block", "type": "self_rotate_around" },
         { "kind": "block", "type": "self_set_rotation_type" },
         { "kind": "block", "type": "self_point_towards" },
         { "kind": "block", "type": "self_face_to" },
         { "kind": "block", "type": "self_bounce_off_edge" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "self_move_specify" },
-        { "kind": "block", "type": "self_set_draggable" }
+        { "kind": "block", "type": "self_set_draggable" },
+        { "kind": "block", "type": "self_set_role_camp" }
       ]
     },
     {
@@ -91,6 +108,8 @@
         { "kind": "block", "type": "self_gradually_show_hide" },
         { "kind": "block", "type": "set_scale" },
         { "kind": "block", "type": "self_change_scale" },
+        { "kind": "block", "type": "set_width_height_scale" },
+        { "kind": "block", "type": "add_width_height_scale" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "self_set_effect" },
         { "kind": "block", "type": "self_change_effect" },
@@ -107,7 +126,11 @@
       "categorystyle": "animation",
       "contents": [
         { "kind": "block", "type": "self_stress_animation" },
-        { "kind": "block", "type": "self_appear_animation" }
+        { "kind": "block", "type": "self_appear_animation" },
+        { "kind": "block", "type": "global_animation" },
+        { "kind": "block", "type": "self_text_effect_text" },
+        { "kind": "block", "type": "self_text_effect_size" },
+        { "kind": "block", "type": "self_text_effect_color" }
       ]
     },
     {
@@ -128,11 +151,15 @@
         { "kind": "block", "type": "mouse_down" },
         { "kind": "block", "type": "check_key" },
         { "kind": "block", "type": "get_mouse_info" },
+        { "kind": "block", "type": "get_orientation" },
+        { "kind": "block", "type": "get_voice_volume" },
+        { "kind": "block", "type": "get_time" },
         { "kind": "block", "type": "get_stage_info" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "timer" },
-        { "kind": "block", "type": "reset_timer" },
-        { "kind": "block", "type": "set_timer_state" }
+        { "kind": "block", "type": "set_timer_state" },
+        { "kind": "block", "type": "show_hide_timer" },
+        { "kind": "block", "type": "reset_timer" }
       ]
     },
     {
@@ -145,9 +172,11 @@
         { "kind": "block", "type": "math_modulo" },
         { "kind": "block", "type": "math_round" },
         { "kind": "block", "type": "math_single" },
+        { "kind": "block", "type": "math_function" },
         { "kind": "block", "type": "math_trig" },
         { "kind": "block", "type": "math_number_property" },
         { "kind": "block", "type": "random" },
+        { "kind": "block", "type": "random_num" },
         { "kind": "block", "type": "divisible_by" },
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "logic_compare" },
@@ -163,7 +192,6 @@
         { "kind": "block", "type": "text_split" },
         { "kind": "block", "type": "convert_type" },
         { "kind": "sep", "gap": "24" },
-        { "kind": "block", "type": "get_time" },
         { "kind": "block", "type": "color_picker" }
       ]
     },
@@ -179,6 +207,10 @@
         { "kind": "block", "type": "self_set_pen_size" },
         { "kind": "block", "type": "self_change_pen_size" },
         { "kind": "block", "type": "self_set_pen_color" },
+        { "kind": "block", "type": "self_set_pen_color_property" },
+        { "kind": "block", "type": "self_change_pen_color_property" },
+        { "kind": "block", "type": "image_stamp" },
+        { "kind": "block", "type": "stamp" },
         { "kind": "block", "type": "set_pen_layer" }
       ]
     },
@@ -190,8 +222,13 @@
         { "kind": "block", "type": "play_audio" },
         { "kind": "block", "type": "play_audio_and_wait" },
         { "kind": "block", "type": "stop_audio" },
+        { "kind": "block", "type": "sound_color" },
         { "kind": "sep", "gap": "24" },
-        { "kind": "block", "type": "play_words_audio" }
+        { "kind": "block", "type": "play_words_audio" },
+        { "kind": "block", "type": "play_word_audio_wait" },
+        { "kind": "sep", "gap": "24" },
+        { "kind": "block", "type": "voice_recognition" },
+        { "kind": "block", "type": "get_voice_answer" }
       ]
     },
     {
@@ -203,7 +240,6 @@
         { "kind": "sep", "gap": "24" },
         { "kind": "block", "type": "variables_set" },
         { "kind": "block", "type": "change_variables" },
-        { "kind": "block", "type": "variables_get" },
         { "kind": "block", "type": "show_hide_variables" }
       ]
     },
@@ -214,7 +250,6 @@
       "contents": [
         { "kind": "button", "text": "新建列表", "callbackKey": "CREATE_LIST" },
         { "kind": "sep", "gap": "24" },
-        { "kind": "block", "type": "list_get" },
         { "kind": "block", "type": "list_item" },
         { "kind": "block", "type": "list_length" },
         { "kind": "block", "type": "list_append" },
