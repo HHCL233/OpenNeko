@@ -209,7 +209,7 @@ const options = {
     [Blockly.registry.Type.BLOCK_DRAGGER]: CodemaoDragger,
   },
   toolbox: buildToolbox(),
-  media: '/media',
+  media: `${import.meta.env.BASE_URL}media`,
   trashcan: false,
   zoom: {
     controls: true,

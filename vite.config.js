@@ -1,3 +1,4 @@
+/* eslint-env node */
 import { vitePluginForArco } from '@arco-plugins/vite-vue'
 import vue from '@vitejs/plugin-vue'
 import copy from 'rollup-plugin-copy'
@@ -6,7 +7,11 @@ import { defineConfig } from 'vite'
 import viteCompression from 'vite-plugin-compression'
 import { VitePWA } from 'vite-plugin-pwa'
 
+const rawBase = process.env.VITE_BASE || '/'
+const base = `${rawBase.startsWith('/') ? rawBase : `/${rawBase}`}`.replace(/\/?$/, '/')
+
 export default defineConfig({
+  base,
   plugins: [
     vue(),
     vitePluginForArco({ theme: '@arco-themes/vue-boxy', style: true }),
@@ -21,7 +26,7 @@ export default defineConfig({
     }),
     VitePWA({
       mode: 'production',
-      base: '/',
+      base,
       registerType: 'prompt',
       injectRegister: 'auto',
       workbox: {
@@ -47,7 +52,7 @@ export default defineConfig({
         short_name: 'OpenNeko',
         description: 'KittenN 风格的图形化编程编辑器，作品格式与 KittenN 互通。',
         theme_color: '#4062f6',
-        start_url: '/',
+        start_url: base,
         id: 'openneko',
         icons: [
           {
